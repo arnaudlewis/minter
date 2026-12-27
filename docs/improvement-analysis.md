@@ -2,6 +2,8 @@
 
 > Document technique — analyse de la codebase minter v2.2.0
 > Date : 2026-04-09
+>
+> Complément produit : [Analyse fonctionnelle et conceptuelle](product-improvement-analysis.md)
 
 ## Table des matières
 
