@@ -8,17 +8,18 @@
 ## Table des matières
 
 1. [Vue d'ensemble](#1-vue-densemble)
-2. [Axe 1 : Modularisation du code](#axe-1--modularisation-du-code)
-3. [Axe 2 : Factorisation des parseurs](#axe-2--factorisation-des-parseurs)
-4. [Axe 3 : Pipeline CI/CD frontend](#axe-3--pipeline-cicd-frontend)
-5. [Axe 4 : Gestion d'erreurs unifiée](#axe-4--gestion-derreurs-unifiée)
-6. [Axe 5 : Tests property-based pour les parseurs](#axe-5--tests-property-based-pour-les-parseurs)
-7. [Axe 6 : Observabilité et télémétrie](#axe-6--observabilité-et-télémétrie)
-8. [Axe 7 : Sécurité de la chaîne d'approvisionnement](#axe-7--sécurité-de-la-chaîne-dapprovisionnement)
-9. [Axe 8 : Documentation architecture (ADR)](#axe-8--documentation-architecture-adr)
-10. [Axe 9 : Extension des outils MCP](#axe-9--extension-des-outils-mcp)
-11. [Axe 10 : Performance et benchmarks](#axe-10--performance-et-benchmarks)
-12. [Synthèse et priorisation](#synthèse-et-priorisation)
+2. [Axe prioritaire P0 : Unifier validation, tags et lock](#axe-prioritaire-p0--unifier-validation-tags-et-lock)
+3. [Axe 1 : Modularisation du code](#axe-1--modularisation-du-code)
+4. [Axe 2 : Factorisation des parseurs](#axe-2--factorisation-des-parseurs)
+5. [Axe 3 : Pipeline CI/CD frontend](#axe-3--pipeline-cicd-frontend)
+6. [Axe 4 : Gestion d'erreurs unifiée](#axe-4--gestion-derreurs-unifiée)
+7. [Axe 5 : Tests property-based pour les parseurs](#axe-5--tests-property-based-pour-les-parseurs)
+8. [Axe 6 : Observabilité et télémétrie](#axe-6--observabilité-et-télémétrie)
+9. [Axe 7 : Sécurité de la chaîne d'approvisionnement](#axe-7--sécurité-de-la-chaîne-dapprovisionnement)
+10. [Axe 8 : Documentation architecture (ADR)](#axe-8--documentation-architecture-adr)
+11. [Axe 9 : Analyser l’impact des changements de specs](#axe-9--analyser-limpact-des-changements-de-specs)
+12. [Axe 10 : Performance et benchmarks](#axe-10--performance-et-benchmarks)
+13. [Synthèse et priorisation](#synthèse-et-priorisation)
 
 ---
 
@@ -26,12 +27,12 @@
 
 ### Stack technique
 
-| Composant | Technologi | Taille approximative |
+| Composant | Technologie | Taille approximative |
 |-----------|-----------|---------------------|
 | CLI Rust | Rust 2024, clap, tokio, axum | ~17 000 lignes |
 | Serveur MCP | rmcp 0.16 | ~2 000 lignes |
 | Frontend web | React 19, TypeScript, Vite, Tailwind | ~4 000 lignes |
-| Tests | assert_cmd, vitest, criterion | ~5 000 lignes |
+| Tests | assert_cmd, vitest, benchmarks Rust (`harness = false`) | ~5 000 lignes |
 | Docs | Markdown | 15+ fichiers |
 
 ### Architecture actuelle
@@ -57,7 +58,7 @@ minter (CLI)
 
 - Parseurs DSL écrits à la main, sans dépendance externe — bon contrôle
 - Cache de graphe par hash de contenu (SHA-256) — validation incrémentale efficace
-- Benchmarks criterion pour mesurer la latence de validation
+- Benchmarks Rust personnalisés pour mesurer la latence de validation
 - Tests d'intégration complets avec `assert_cmd`
 - Documentation riche et structurée (15+ fichiers dans `docs/`)
 - Serveur MCP fonctionnel avec 10+ outils exposés
@@ -65,11 +66,33 @@ minter (CLI)
 
 ---
 
+## Axe prioritaire P0 : Unifier validation, tags et lock
+
+### Constat
+
+`validate`, `lock`, `ci`, le dashboard et le MCP ne partagent pas toujours les mêmes règles. Deux repros ont été confirmés sur des fixtures locales :
+
+1. **Référence NFR inexistante** : le premier `minter validate specs/` échoue avec `Constraint 'does-not-exist' not found`, puis le second retourne 0 sans modification des fichiers. `update_graph_cache` est appelé avant la cross-validation NFR et marque l'entrée comme valide sans intégrer ces erreurs au statut mis en cache.
+2. **Version de dépendance incompatible** : avec `depends on b >= 2.0.0` et `b` en `1.0.0`, `validate` retourne 1, mais `lock` puis `ci` retournent 0. `lock` résout les noms sans vérifier les contraintes de version et `ci` compare surtout les chemins des dépendances.
+
+Le dashboard possède aussi une implémentation de génération de lock distincte de `minter lock` ; elle ne passe pas par le même `validate_tags`, ce qui peut accepter des tags que la CLI refuse.
+
+### Recommandations
+
+- Créer une analyse projet unique, réutilisée par `validate`, `lock`, `ci`, le dashboard et le MCP.
+- Ne mettre en cache un résultat valide qu'après toutes les validations, y compris les cross-références NFR.
+- Faire passer `lock` et `ci` par le même résolveur de dépendances et le même validateur de tags.
+- Ajouter des tests de non-régression pour les deux repros ci-dessus et pour la génération de lock depuis le dashboard.
+
+### Priorité : **Critique** — fiabilité des garanties
+
+---
+
 ## Axe 1 : Modularisation du code
 
 ### Constat
 
-Trois fichiers dépassent largement la taille recommandée (500-800 lignes) :
+Plusieurs fichiers dépassent la taille recommandée (500-800 lignes). La modularisation doit rester ciblée sur les duplications fonctionnelles, pas devenir une refonte générale :
 
 | Fichier | Lignes | Problème |
 |---------|--------|----------|
@@ -101,7 +124,7 @@ src/core/content/
 └── tests.rs         → Tests unitaires centralisés
 ```
 
-Ou.externaliser les textes en fichiers `.md` embarqués via `include_str!` :
+Ou externaliser les textes en fichiers `.md` embarqués via `include_str!` :
 
 ```
 src/core/content/
@@ -222,47 +245,9 @@ Le workflow CI (`.github/workflows/ci.yml`) ne fait que :
 
 ### Recommandation
 
-Ajouter un job frontend dans `.github/workflows/ci.yml` :
+Ajouter un job frontend dans `.github/workflows/ci.yml` avec `npm ci`, `npm run lint`, `npm run test` et `npm run build`.
 
-```yaml
-frontend:
-  name: Frontend (${{ matrix.os }})
-  runs-on: ${{ matrix.os }}
-  strategy:
-    matrix:
-      os: [ubuntu-latest]
-  steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-node@v5
-      with:
-        node-version: 24
-        cache: npm
-        cache-dependency-path: web/package-lock.json
-    - run: npm ci
-      working-directory: web
-    - run: npm run lint
-      working-directory: web
-    - run: npm run test
-      working-directory: web
-    - run: npm run build
-      working-directory: web
-    - name: Check assets in sync
-      run: |
-        # Vérifier que les assets buildés correspondent au source
-        diff -r web/dist/ src/core/web/assets/ --exclude="*.woff2" || exit 1
-```
-
-Ou automatiser le build des assets via un script :
-
-```bash
-# scripts/build-web-assets.sh
-#!/bin/bash
-cd web && npm ci && npm run build
-rm -rf ../src/core/web/assets/assets
-cp -r dist/assets ../src/core/web/assets/
-cp dist/index.html ../src/core/web/assets/
-cp dist/*.svg ../src/core/web/assets/ 2>/dev/null || true
-```
+Vite est déjà configuré avec `outDir: "../src/core/web/assets"` et `emptyOutDir: true` : le build écrit directement les assets embarqués. Ne pas ajouter de script `rm`/`cp` qui supprimerait ou dupliquerait ces fichiers. Si une vérification de synchronisation est souhaitée, comparer le diff Git après le build, sans chemin de sortie alternatif.
 
 ### Priorité : **Haute** — qualité et fiabilité
 
@@ -272,7 +257,7 @@ cp dist/*.svg ../src/core/web/assets/ 2>/dev/null || true
 
 ### Constat
 
-L gestion des erreurs est inconsistante :
+La gestion des erreurs est inconsistante :
 
 - Certaines fonctions retournent `Result<T, E>`
 - D'autres appellent `process::exit(1)` directement
@@ -430,15 +415,15 @@ Ajouter :
    ```yaml
    version: 2
    updates:
-     - package_equosystem: cargo
+     - package_ecosystem: cargo
        directory: "/"
        schedule:
          interval: weekly
-     - package_equosystem: npm
+     - package_ecosystem: npm
        directory: "/web"
        schedule:
          interval: weekly
-     - package_equosystem: github-actions
+     - package_ecosystem: github-actions
        directory: "/"
        schedule:
          interval: weekly
@@ -511,34 +496,21 @@ Quelles sont les conséquences positives et négatives ?
 
 ---
 
-## Axe 9 : Extension des outils MCP
+## Axe 9 : Analyser l’impact des changements de specs
 
 ### Constat
 
-Le serveur MCP expose 10 outils (`initialize_minter`, `guide`, `scaffold`, `format`, `validate`, `inspect`, `graph`, `list_specs`, `list_nfrs`, `search`, `assess`). Il manque :
+Le retrait de l’outil MCP `coverage` était volontaire dans le commit `82db781` (`feat(mcp)!: refactor MCP as spec authoring assistant`). Réintroduire `coverage`, `lock`, `watch` ou `ui` élargirait le périmètre sans résoudre le problème central.
 
-- `coverage` — le CLI a `minter coverage` mais pas d'outil MCP
-- `lock` / `ci` — gestion d'intégrité
-- `watch` — surveillance en temps réel
-- `ui` — lancer le dashboard
+Les données nécessaires à l’analyse d’impact existent déjà : détection des behaviors modifiés dans `validate`, graphe de dépendances inverses et mapping tests/behaviors dans le lock.
 
 ### Recommandation
 
-Ajouter les outils manquants dans `src/mcp/tools/` :
+- Enrichir la réponse de `validate` avec le behavior modifié, les specs dépendantes et les fichiers de tests à réexaminer.
+- Quand les assertions sont disponibles, montrer la différence entre l’ancienne et la nouvelle assertion.
+- Réutiliser le graphe et le lock existants avant d’ajouter de nouvelles commandes MCP.
 
-```rust
-#[tool(description = "Compute test coverage of spec behaviors")]
-async fn coverage(&self, params: CoverageParams) -> Result<CallToolResult, ErrorData> {
-    // Wrapper autour de core::commands::coverage
-}
-
-#[tool(description = "Generate or verify project integrity lock")]
-async fn lock(&self, params: LockParams) -> Result<CallToolResult, ErrorData> {
-    // Wrapper autour de core::commands::lock / ci
-}
-```
-
-### Priorité : **Moyenne** — fonctionnalité
+### Priorité : **Haute produit**, sans élargissement immédiat du MCP
 
 ---
 
@@ -546,30 +518,14 @@ async fn lock(&self, params: LockParams) -> Result<CallToolResult, ErrorData> {
 
 ### Constat
 
-5 benchmarks criterion existants mais seulement sur ubuntu et `continue-on-error: true`. Pas de benchmarks de régression.
+Le projet contient cinq benchmarks Rust avec `harness = false`, pas Criterion. Ils s’exécutent sur Ubuntu avec `continue-on-error: true`, sans comparaison automatique de régression.
 
 ### Recommandation
 
-1. **Benchmark de régression** — comparer les performances entre versions :
-   ```yaml
-   - name: Benchmark
-     run: cargo bench -- --save-baseline main
-   - name: Compare to main
-     run: cargo bench -- --baseline main
-   ```
-
-2. **Ajouter des benchmarks manquants** :
-   - Parsing de gros fichiers (.spec de 1000+ behaviors)
-   - Résolution de graphe avec nombreuses dépendances
-   - Cache hit/miss ratios
-   - WebSocket message throughput
-
-3. **Benchmark en PR** — exécuter les benchmarks sur les PR pour détecter les régressions :
-   ```yaml
-   bench:
-     if: github.event_name == 'pull_request'
-     # ... comparer avec la branche de base
-   ```
+1. Utiliser les harness existants pour mesurer les scenarios de cache, de découverte et de validation.
+2. Ne pas copier des commandes Criterion (`--save-baseline`, `--baseline`) sans ajouter explicitement cette dépendance et adapter les harness.
+3. Si une comparaison de régression est souhaitée, choisir d’abord le format de mesure avec les benchmarks actuels, puis l’automatiser en CI.
+4. Conserver les benchmarks non bloquants au début, tout en conservant leurs résultats pour diagnostiquer les régressions.
 
 ### Priorité : **Moyenne**
 
@@ -579,34 +535,35 @@ async fn lock(&self, params: LockParams) -> Result<CallToolResult, ErrorData> {
 
 | # | Axe | Priorité | Effort | Impact |
 |---|-----|----------|--------|--------|
-| 1 | Modularisation du code | 🔴 Haute | Moyen | Maintenabilité |
+| P0 | Unifier validation, tags et lock | 🔴 Critique | Moyen | Fiabilité |
 | 3 | Pipeline CI/CD frontend | 🔴 Haute | Faible | Qualité |
-| 7 | Sécurité supply chain | 🔴 Haute | Faible | Sécurité |
+| 9 | Analyse d’impact des specs | 🟡 Haute produit | Moyen | Expérience agent |
+| 1 | Modularisation ciblée | 🟡 Moyenne | Moyen | Maintenabilité |
+| 7 | Sécurité supply chain | 🟡 Moyenne | Faible | Sécurité |
 | 2 | Factorisation parseurs | 🟡 Moyenne | Faible | Maintenabilité |
 | 4 | Gestion d'erreurs unifiée | 🟡 Moyenne | Moyen | Robustesse |
-| 5 | Tests property-based | 🟡 Moyenne | Moyen | Robustesse |
-| 9 | Extension outils MCP | 🟡 Moyenne | Faible | Fonctionnalité |
-| 10 | Performance/benchmarks | 🟡 Moyenne | Moyen | Performance |
-| 6 | Observabilité | 🟢 Basse | Moyen | Debug |
-| 8 | Documentation ADR | 🟢 Basse | Faible | Knowledge |
+| 5 | Tests property-based | 🟢 Basse | Moyen | Robustesse |
+| 10 | Performance/benchmarks | 🟢 Basse | Moyen | Performance |
+| 6 | Observabilité | 🟢 Différer | Moyen | Debug |
+| 8 | Documentation ADR | 🟢 Différer | Faible | Knowledge |
 
 ### Roadmap suggérée
 
 **Phase 1 (court terme)** :
-- Axe 3 : CI frontend
-- Axe 7 : Dependabot + CodeQL + cargo-audit
-- Axe 2 : Factorisation parseurs
+- Axe P0 : unifier validation, tags, dépendances et lock
+- Axe 3 : CI frontend avec le build Vite existant, sans script de suppression/copie
 
 **Phase 2 (moyen terme)** :
-- Axe 1 : Modularisation (state.rs, content.rs)
-- Axe 4 : Gestion d'erreurs
-- Axe 9 : Outils MCP manquants
+- Axe 9 : analyse d’impact des changements de specs pour les agents
+- Axe 1 : modularisation ciblée des duplications réelles
+- Axe 2 et 4 : factorisation et gestion d’erreurs si elles servent P0
 
-**Phase 3 (long terme)** :
-- Axe 5 : Property-based testing
-- Axe 10 : Benchmarks de régression
-- Axe 6 : Observabilité
-- Axe 8 : ADR
+**Phase 3 (différée)** :
+- Axe 5 : property-based testing
+- Axe 7 : sécurité supply chain
+- Axe 10 : benchmarks de régression
+- Axe 6 et 8 : télémétrie et ADR, à différer
+- Pas d’élargissement immédiat du MCP avec coverage/lock/watch/ui
 
 ---
 

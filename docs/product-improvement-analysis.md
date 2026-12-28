@@ -12,7 +12,8 @@ Le principal risque n’est pas l’absence de fonctionnalités, mais **un écar
 
 - `validate` vérifie la structure et la sémantique des specs, pas la conformité de l’implémentation ;
 - `coverage` vérifie la présence de tags, pas la qualité ou l’exécution des tests ;
-- une contrainte NFR peut être marquée « derived » sans que sa vérification soit exécutée ;
+- `validate`, `lock`, `ci` et le dashboard peuvent produire des résultats différents pour le même projet ;
+- une contrainte NFR peut être marquée « derived » ou « benchmark » sans que sa vérification corresponde à sa définition ;
 - certaines règles documentées ne sont pas appliquées, notamment le containment NFR lorsque la spec n’a aucune référence au niveau spec ;
 - le guide recommande des mécanismes qui n’existent pas encore dans le DSL, comme les behaviors paramétrés.
 
@@ -60,6 +61,28 @@ Cette représentation correspond mieux au code actuel que la formulation « beha
 ---
 
 ## 2. Axes d’amélioration fonctionnels et conceptuels
+
+### Axe prioritaire P0 — Fiabiliser les chemins de validation
+
+**Priorité : Critique**
+
+#### Constat confirmé par reproduction
+
+Deux incohérences ont été reproduites sur des projets temporaires avec le binaire local :
+
+1. Une spec référence `performance#does-not-exist`. Le premier `minter validate specs/` retourne 1 avec une erreur de cross-référence, puis le second retourne 0 sans changement des fichiers. Le cache est mis à jour avant la cross-validation NFR et ne conserve pas cet échec comme statut invalide.
+2. Une spec contient `depends on b >= 2.0.0`, alors que `b` est en `1.0.0`. `minter validate specs/` retourne 1, mais `minter lock` puis `minter ci` retournent 0. Le lock résout les dépendances par nom et `ci` ne revérifie pas la contrainte de version.
+
+Le dashboard utilise également une génération de lock distincte de la commande CLI ; son implémentation ne passe pas par le même validateur de tags.
+
+#### Recommandations
+
+- Faire passer toutes les commandes par une analyse projet partagée : parsing, sémantique, dépendances, NFR, tags et lock.
+- Ne mettre en cache un succès qu’après toutes les validations.
+- Faire de la cohérence des résultats un test d’intégration obligatoire entre `validate`, `lock`, `ci` et le dashboard.
+- Ne pas ajouter de nouvelles commandes avant d’avoir restauré cette cohérence.
+
+---
 
 ### Axe 1 — Définir précisément le contrat de garantie du produit
 
@@ -122,6 +145,8 @@ Summary: 9/9 behaviors covered (100%)
 
 avec plusieurs contraintes NFR marquées comme couvertes de manière dérivée.
 
+Un deuxième exemple montre que même le statut `[benchmark]` ne prouve pas la conformité : `performance#throughput` exige `>= 500rps` pendant 10 minutes dans `examples/specs/nfr/performance.nfr`, alors que `examples/tests/performance.bench.ts` demande seulement 100 RPS pendant 5 minutes. Le tag est déclaré comme benchmark, sans vérification que les paramètres correspondent à la contrainte.
+
 #### Impact
 
 Un test fonctionnel peut faire apparaître une contrainte de sécurité ou de performance comme couverte sans aucune preuve que la contrainte est vérifiée.
@@ -131,7 +156,8 @@ Un test fonctionnel peut faire apparaître une contrainte de sécurité ou de pe
 1. Distinguer au minimum :
    - `uncovered` — aucune relation ;
    - `linked` — des behaviors liés sont taggés, mais la contrainte n’a pas de vérification directe ;
-   - `directly_verified` — un benchmark, test statique ou test runtime explicitement lié vérifie la contrainte ;
+   - `verification_declared` — un benchmark, test statique ou test runtime est déclaré, sans résultat d’exécution ;
+   - `verification_passed` — la vérification a effectivement réussi avec les paramètres de la contrainte ;
    - `verified` — résultat d’exécution connu et daté, si ce concept est ajouté au produit.
 2. Ne pas afficher `linked` avec le même statut visuel de succès qu’une vérification directe.
 3. Définir une politique CI : soit les NFR critiques exigent une vérification directe, soit `minter ci` reste explicitement un gate de traçabilité et non de qualité NFR.
@@ -377,6 +403,28 @@ Le getting started est centré sur l’agent, alors qu’un auteur débutant peu
 
 ---
 
+### Axe 12 — Faire de l’analyse d’impact le cœur de l’expérience agent
+
+**Priorité : Haute**
+
+#### Constat
+
+`validate` détecte déjà les behaviors ajoutés, supprimés ou modifiés. Le graphe fournit les dépendances inverses et le lock relie les tests aux behaviors. Ces informations sont plus directement utiles à l’évolution des contrats que l’ajout de nombreuses commandes MCP.
+
+Le retrait de `coverage` du MCP était volontaire dans le commit `82db781`. Réintroduire `coverage`, `lock`, `watch` ou `ui` sans besoin produit élargirait le périmètre.
+
+#### Recommandations
+
+1. Quand `validate` retourne un changement de behavior, inclure :
+   - le behavior et les sections modifiés ;
+   - les specs qui en dépendent ;
+   - les fichiers de tests taggés à réexaminer ;
+   - la différence d’assertion quand elle est disponible.
+2. Réutiliser le graphe et le lock pour calculer l’impact, sans nouvelle commande au premier stade.
+3. Présenter ces informations comme une aide à la revue, pas comme une preuve que les tests doivent être supprimés automatiquement.
+
+---
+
 ## 3. Vérifications effectuées
 
 Les commandes suivantes ont été exécutées pendant l’analyse :
@@ -396,12 +444,20 @@ Résultats notables :
 - `inspect` révèle une assertion `prose` dans l’exemple à cause de `expires_in > 0` ;
 - `minter ci` passe sur le dépôt, ce qui illustre que le gate n’exécute pas les tests ou les vérifications NFR.
 
+Repros supplémentaires confirmés sur fixtures temporaires :
+
+- référence NFR inexistante : premier `validate` en échec, second en succès sans modification ;
+- dépendance `>= 2.0.0` avec seulement `1.0.0` disponible : `validate` en échec, mais `lock` et `ci` en succès.
+
+Les échecs Rust watch, frontend et CI mentionnés dans le rapport externe ne sont pas reproduits ici ; ils restent à qualifier séparément.
+
 ---
 
 ## 4. Synthèse et priorisation
 
 | Axe | Sujet | Priorité |
 |---|---|---|
+| P0 | Cohérence de `validate`, `lock`, `ci` et du dashboard | Critique |
 | 1 | Contrat de garantie et limites de `validate`/`ci` | Haute |
 | 2 | Lien vs vérification des NFR | Haute |
 | 3 | Dépendances et versioning | Haute |
@@ -413,27 +469,30 @@ Résultats notables :
 | 9 | Taxonomie FR/NFR et vérification | Moyenne |
 | 10 | Organisation et dogfooding des specs | Moyenne |
 | 11 | Onboarding et cohérence des guides | Moyenne |
+| 12 | Analyse d’impact pour les agents | Haute |
 
 ### Roadmap suggérée
 
-**Phase 0 — Correction et clarifications immédiates**
+**Phase 0 — Fiabiliser les garanties**
 
-- containment NFR ;
-- assertions inconnues transformées en prose ;
-- exemples `user-auth.spec` et `nfr-format.md` ;
-- reformulation des garanties produit.
+- unifier `validate`, `lock`, `ci` et le dashboard ;
+- corriger le cache des validations NFR et la résolution des versions ;
+- containment NFR, assertions inconnues et exemples ;
+- reformuler les garanties produit.
 
-**Phase 1 — Modèle conceptuel**
+**Phase 1 — Analyse d’impact**
 
-- modèle spec/behavior/dépendance/test/NFR ;
-- statuts de couverture NFR ;
-- alignement de `assess` et du guide authoring.
+- relier behavior modifié, specs dépendantes et tests à réexaminer ;
+- statuts de vérification NFR : déclaré, exécuté, réussi ;
+- aligner `assess` et le guide de rédaction des specs.
 
 **Phase 2 — Écosystème et exécution**
 
 - taxonomie FR/NFR ;
 - intégration au runner de tests ;
 - dogfooding et onboarding.
+
+La télémétrie, les ADR supplémentaires et l’élargissement du MCP restent différés.
 
 ## 5. Décisions produit à trancher
 
