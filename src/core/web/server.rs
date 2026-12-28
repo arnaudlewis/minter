@@ -13,7 +13,7 @@ use rust_embed::Embed;
 use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
 
-use super::state::{Action, UiState};
+use super::state::{Action, ActionResult, UiState};
 
 #[derive(Embed)]
 #[folder = "src/core/web/assets/"]
@@ -100,7 +100,6 @@ pub async fn run_server(working_dir: PathBuf, port: u16, no_open: bool) -> i32 {
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner());
                             state.refresh();
-                            state.validate_all();
                             serde_json::to_string(&*state).unwrap_or_else(|_| "{}".to_string())
                         };
                         let _ = tx_clone.send(json);
@@ -273,30 +272,25 @@ async fn run_action(
 
     let spec_path = body.and_then(|b| b.spec_path.clone());
 
-    let (result_json, is_lock) = {
+    let result = {
         let ui_state = state.ui_state.lock().unwrap_or_else(|e| e.into_inner());
-        let result = ui_state.run_action(action, spec_path.as_deref());
-        let json = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
-        (json, matches!(name.as_str(), "lock"))
+        ui_state.run_action(action, spec_path.as_deref())
     };
 
-    // For Lock action: refresh state and broadcast to WS clients
-    if is_lock {
+    let mut status = StatusCode::OK;
+    if let ActionResult::Lock { success, .. } = &result {
+        if !success {
+            status = StatusCode::UNPROCESSABLE_ENTITY;
+        }
         let broadcast_json = {
             let mut ui_state = state.ui_state.lock().unwrap_or_else(|e| e.into_inner());
             ui_state.refresh();
-            ui_state.validate_all();
             serde_json::to_string(&*ui_state).unwrap_or_else(|_| "{}".to_string())
         };
         let _ = state.tx.send(broadcast_json);
     }
 
-    Response::builder()
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(axum::body::Body::from(result_json))
-        .unwrap_or_else(|_| {
-            (StatusCode::INTERNAL_SERVER_ERROR, "serialization error").into_response()
-        })
+    (status, Json(result)).into_response()
 }
 
 /// GET /ws — WebSocket upgrade for live state updates.

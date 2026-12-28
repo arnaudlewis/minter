@@ -332,9 +332,22 @@ fn load_nfrs_from_dir(dir: &Path, nfr_specs: &mut HashMap<String, NfrSpec>) {
 // ── Tag scanning ────────────────────────────────────────
 
 pub fn scan_for_tags(scan_dirs: &[PathBuf]) -> Vec<MinterTag> {
+    scan_tagged_files(scan_dirs, |_, _| {}, |e| eprintln!("warning: {e}"))
+}
+
+/// Let the lock hash exactly the text from which the tags were parsed.
+pub(super) fn scan_tagged_files(
+    scan_dirs: &[PathBuf],
+    mut on_file: impl FnMut(&Path, &str),
+    mut on_error: impl FnMut(String),
+) -> Vec<MinterTag> {
     let mut tags = Vec::new();
 
     for dir in scan_dirs {
+        // The conventional tests directory is optional until the first test exists.
+        if matches!(dir.try_exists(), Ok(false)) {
+            continue;
+        }
         let walker = ignore::WalkBuilder::new(dir)
             .hidden(false)
             .git_ignore(true)
@@ -345,7 +358,10 @@ pub fn scan_for_tags(scan_dirs: &[PathBuf]) -> Vec<MinterTag> {
         for entry in walker {
             let entry = match entry {
                 Ok(e) => e,
-                Err(_) => continue,
+                Err(e) => {
+                    on_error(e.to_string());
+                    continue;
+                }
             };
 
             if !entry.file_type().is_some_and(|ft| ft.is_file()) {
@@ -363,13 +379,21 @@ pub fn scan_for_tags(scan_dirs: &[PathBuf]) -> Vec<MinterTag> {
             // Try to read as text
             let content = match std::fs::read_to_string(path) {
                 Ok(s) => s,
-                Err(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
+                Err(e) => {
+                    on_error(format!("cannot read {}: {e}", path.display()));
+                    continue;
+                }
             };
 
+            let start = tags.len();
             for (line_idx, line) in content.lines().enumerate() {
                 if let Some(tag) = parse_tag_line(line, path, line_idx + 1) {
                     tags.push(tag);
                 }
+            }
+            if tags.len() != start {
+                on_file(path, &content);
             }
         }
     }
@@ -383,10 +407,8 @@ fn parse_tag_line(line: &str, file: &Path, line_num: usize) -> Option<MinterTag>
     // Match // @minter... or # @minter...
     let after_comment = if let Some(rest) = trimmed.strip_prefix("//") {
         rest.trim_start()
-    } else if let Some(rest) = trimmed.strip_prefix('#') {
-        rest.trim_start()
     } else {
-        return None;
+        trimmed.strip_prefix('#')?.trim_start()
     };
 
     if !after_comment.starts_with("@minter") {
@@ -453,6 +475,8 @@ pub fn build_nfr_index(nfr_specs: &HashMap<String, NfrSpec>) -> HashSet<String> 
 // ── Tag validation ──────────────────────────────────────
 
 pub struct ValidTag {
+    pub file: PathBuf,
+    pub line: usize,
     pub tag_type: String,
     /// For behavioral: (spec_name, behavior_name)
     /// For benchmark: not used (nfr_refs used instead)
@@ -527,6 +551,8 @@ pub fn validate_tags(
                 }
 
                 valid.push(ValidTag {
+                    file: tag.file.clone(),
+                    line: tag.line,
                     tag_type: tag.tag_type.clone(),
                     behavior_ref: None,
                     nfr_ref: Some(nfr_key.to_string()),
@@ -576,6 +602,8 @@ pub fn validate_tags(
                     }
 
                     valid.push(ValidTag {
+                        file: tag.file.clone(),
+                        line: tag.line,
                         tag_type: tag.tag_type.clone(),
                         behavior_ref: Some((spec_name.to_string(), behavior_name.to_string())),
                         nfr_ref: None,
@@ -605,6 +633,8 @@ pub fn validate_tags(
                         }
                         Some(spec_list) => {
                             valid.push(ValidTag {
+                                file: tag.file.clone(),
+                                line: tag.line,
                                 tag_type: tag.tag_type.clone(),
                                 behavior_ref: Some((spec_list[0].clone(), id.clone())),
                                 nfr_ref: None,

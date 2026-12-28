@@ -66,6 +66,12 @@
         "operability#deterministic-output"
       ],
       "test_files": {
+        "tests/graph_cache.rs": {
+          "covers": [
+            "display-failure-line"
+          ],
+          "hash": "21bae90020585071df4479236f3edb07e5c98fa3eaec2868a0c3be5ebc9ecde1"
+        },
         "tests/validate_display.rs": {
           "covers": [
             "color-failure-cross-red",
@@ -206,10 +212,13 @@
         "detect-nfr-hash-mismatch",
         "detect-new-nfr-not-in-lock",
         "detect-dependency-change",
+        "reject-invalid-locked-project",
+        "detect-mapping-drift",
         "detect-test-hash-mismatch",
         "detect-new-test-not-in-lock",
         "detect-deleted-test-in-lock",
         "detect-uncovered-behavior",
+        "ci-resolves-qualified-tags",
         "detect-orphaned-tag",
         "reject-missing-lock",
         "reject-corrupted-lock",
@@ -222,7 +231,7 @@
         "specs/core/config.spec",
         "specs/core/commands/lock-command.spec"
       ],
-      "hash": "c9a4f4bf86c92fbdf6a3f7419e79a325b533362ef6ba9c6ca0588c7e2a129ffc",
+      "hash": "1adbc4345c7f7dbae3e4bc26ae53540b49ea0d2169790d1cbdd4f6f03ad7a3b3",
       "nfrs": [
         "operability#ci-friendly-output",
         "operability#deterministic-output",
@@ -235,11 +244,13 @@
             "ci-all-checks-pass",
             "ci-multi-test-dirs",
             "ci-reads-config",
+            "ci-resolves-qualified-tags",
             "ci-summary-shows-stats",
             "ci-uses-default-conventions",
             "detect-deleted-spec-in-lock",
             "detect-deleted-test-in-lock",
             "detect-dependency-change",
+            "detect-mapping-drift",
             "detect-new-nfr-not-in-lock",
             "detect-new-spec-not-in-lock",
             "detect-new-test-not-in-lock",
@@ -250,11 +261,12 @@
             "detect-uncovered-behavior",
             "ignore-untagged-test-files",
             "reject-corrupted-lock",
+            "reject-invalid-locked-project",
             "reject-missing-lock",
             "report-all-failures",
             "report-check-summary"
           ],
-          "hash": "453d7de8f4d3545c8204acdadd8057a6b501b09a7006dc95c30fcdadab2a8ec9"
+          "hash": "686360ba3256348d964d2a86e27bdd1f3a1c6de9a6d6ff5611eb34242eed5f81"
         }
       }
     },
@@ -558,6 +570,8 @@
         "lock-updates-existing",
         "lock-multiple-specs",
         "lock-test-covers-multiple-specs",
+        "lock-resolved-tags",
+        "preserve-lock-on-validation-error",
         "reject-invalid-specs",
         "reject-tag-errors",
         "reject-no-specs-found",
@@ -571,13 +585,20 @@
         "specs/core/commands/coverage-command.spec",
         "specs/core/commands/graph-command.spec"
       ],
-      "hash": "f3f0bf7f2f0c78e6d71918e66d6eacccaf63000881b0ae55e2bd1770a25ca017",
+      "hash": "d10f9990d99cec05e4c97bc424e367e5f0c9ca72277d3b5afdbd93ac94b12313",
       "nfrs": [
         "operability#ci-friendly-output",
         "operability#deterministic-output",
         "reliability#no-silent-data-loss"
       ],
       "test_files": {
+        "tests/ci_command.rs": {
+          "covers": [
+            "lock-resolved-tags",
+            "preserve-lock-on-validation-error"
+          ],
+          "hash": "686360ba3256348d964d2a86e27bdd1f3a1c6de9a6d6ff5611eb34242eed5f81"
+        },
         "tests/lock_command.rs": {
           "covers": [
             "generate-lock-file",
@@ -598,11 +619,12 @@
             "lock-test-covers-multiple-specs",
             "lock-updates-existing",
             "lock-uses-default-conventions",
+            "preserve-lock-on-validation-error",
             "reject-invalid-specs",
             "reject-no-specs-found",
             "reject-tag-errors"
           ],
-          "hash": "d91e87a88c6402979e5d2943fbfaa941e0a7bd645fdcb4371db90ace0ff7843a"
+          "hash": "b68cf8ec17855807c912adecdad0f0556efd33b2d0b8e05f9b6e1949fa84eeb0"
         }
       }
     },
@@ -671,7 +693,10 @@
         "validate-mixed-spec-and-nfr-directory",
         "reject-invalid-nfr",
         "validate-cross-references-in-directory",
-        "reject-broken-cross-reference"
+        "reject-broken-cross-reference",
+        "reject-unchecked-dependency",
+        "reject-partial-validation",
+        "repeat-broken-reference-error"
       ],
       "dependencies": [
         "specs/grammar/spec-grammar.spec",
@@ -679,7 +704,7 @@
         "specs/grammar/nfr-grammar.spec",
         "specs/nfr/nfr-cross-reference.spec"
       ],
-      "hash": "3856cd161e035667021c74404a9af589a56c1338cba763f53cf6b6cf48fe7ad9",
+      "hash": "fccf0246794edd376af013ce145745468c5c9f28d2b07cfef5435317120538eb",
       "nfrs": [
         "operability#ci-friendly-output",
         "performance#cache-skip-unchanged",
@@ -692,6 +717,21 @@
         "reliability#no-silent-data-loss"
       ],
       "test_files": {
+        "tests/graph_cache.rs": {
+          "covers": [
+            "reject-broken-cross-reference",
+            "reject-partial-validation",
+            "reject-unchecked-dependency",
+            "repeat-broken-reference-error"
+          ],
+          "hash": "21bae90020585071df4479236f3edb07e5c98fa3eaec2868a0c3be5ebc9ecde1"
+        },
+        "tests/mcp_server.rs": {
+          "covers": [
+            "reject-partial-validation"
+          ],
+          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
+        },
         "tests/validate_spec.rs": {
           "covers": [
             "discover-nfr-in-directory",
@@ -803,12 +843,17 @@
         "server-port-fallback",
         "header-displays-metrics",
         "lock-regeneration-feedback",
+        "lock-regeneration-validates-project",
+        "lock-drift-checks-mappings",
         "lock-drift-tooltip",
         "header-shows-invalid-tags-badge",
+        "qualified-tag-coverage",
+        "invalid-tag-coverage",
         "spec-card-displays-summary",
         "spec-card-status-green",
         "spec-card-status-warning",
         "spec-card-status-error",
+        "spec-card-checks-nfr-references",
         "spec-card-shows-dep-errors",
         "panel-opens-on-card-click",
         "panel-shows-behaviors",
@@ -819,6 +864,7 @@
         "panel-behavior-detail",
         "nfr-card-displays-summary",
         "nfr-card-invalid",
+        "nfr-card-checks-constraint-names",
         "nfr-panel-opens-on-click",
         "nfr-panel-shows-referencing-specs",
         "filter-specs-by-search",
@@ -832,13 +878,25 @@
         "specs/core/commands/coverage-command.spec",
         "specs/core/commands/lock-command.spec"
       ],
-      "hash": "320820468c8e69edd962611849b3120952331b9e4869b0f66b1c6216972a23e3",
+      "hash": "a8c807476581e05c93ec8ca06549002c321b96dc9cac429079fc046431c87232",
       "nfrs": [
         "operability#zero-config",
         "performance#watch-revalidation-latency",
         "reliability#no-silent-data-loss"
       ],
       "test_files": {
+        "tests/web_command.rs": {
+          "covers": [
+            "invalid-tag-coverage",
+            "lock-drift-checks-mappings",
+            "lock-regeneration-validates-project",
+            "nfr-card-checks-constraint-names",
+            "qualified-tag-coverage",
+            "spec-card-checks-nfr-references",
+            "spec-card-shows-dep-errors"
+          ],
+          "hash": "f504b74c435c6c87c23ec62ba00c9a3ce8f734053c0272e4ce267d363daba663"
+        },
         "web/tests/web-command.coverage.ts": {
           "covers": [
             "broken-spec-stays-visible",
@@ -985,13 +1043,14 @@
             "rebuild-on-schema-mismatch",
             "validate-without-deep-ignores-graph"
           ],
-          "hash": "d0c0f2cd8d4a68dc963adf42337caf59ebc3fda185e3ab2f07e462432d0c5ca7"
+          "hash": "21bae90020585071df4479236f3edb07e5c98fa3eaec2868a0c3be5ebc9ecde1"
         },
         "tests/incremental_validation.rs": {
           "covers": [
-            "cache-integrates-new-files"
+            "cache-integrates-new-files",
+            "cache-revalidates-modified-and-dependents"
           ],
-          "hash": "ff40ea4945c85424c3b5cabdc09806e2795323f30b0fe5f001df69bb71e162a2"
+          "hash": "9ed9cccaae20377a636ca191c34546dd1ad24473865d8aa52907c8a3d9b62b98"
         },
         "tests/validate_dependencies.rs": {
           "covers": [
@@ -1338,7 +1397,7 @@
             "next-steps-include-tool-references",
             "tool-descriptions-guide-workflow"
           ],
-          "hash": "5dea145903eb71b5002a9a7a234a35f8e118cfad9e9604e6acaa69e19c8172d8"
+          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
         }
       }
     },
@@ -1397,7 +1456,7 @@
             "validate-pass-result-fields",
             "validate-summary-fields"
           ],
-          "hash": "5dea145903eb71b5002a9a7a234a35f8e118cfad9e9604e6acaa69e19c8172d8"
+          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
         }
       }
     },
@@ -1533,7 +1592,7 @@
             "validate-reject-unreadable-file",
             "validate-require-path-or-content"
           ],
-          "hash": "5dea145903eb71b5002a9a7a234a35f8e118cfad9e9604e6acaa69e19c8172d8"
+          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
         }
       }
     },

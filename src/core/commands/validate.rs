@@ -12,6 +12,7 @@ use crate::model::{NfrSpec, Spec};
 
 pub struct ValidationContext<'a> {
     pub check_deep: bool,
+    pub directory_nfr_hashes: Option<&'a HashMap<String, String>>,
     pub seen: &'a mut HashSet<String>,
     pub graph_state: Option<&'a mut GraphState>,
     pub nfr_specs: Option<&'a HashMap<String, NfrSpec>>,
@@ -48,6 +49,7 @@ pub fn run_validate(files: &[std::path::PathBuf], check_deep: bool) -> i32 {
             };
             let mut ctx = ValidationContext {
                 check_deep,
+                directory_nfr_hashes: None,
                 seen: &mut seen,
                 graph_state: graph_state.as_mut(),
                 nfr_specs: nfr_discovery.as_ref().map(|d| &d.specs),
@@ -108,9 +110,18 @@ fn validate_directory(dir: &Path, check_deep: bool, seen: &mut HashSet<String>) 
     };
 
     let tree_root = dir.to_path_buf();
-    let skippable = match graph_state.as_ref() {
-        Some(state) => compute_skippable(&spec_files, &state.cache, &changed_nfr_categories),
-        None => HashSet::new(),
+    let skippable = if let Some(state) = graph_state.as_mut() {
+        let skippable = compute_skippable(&spec_files, &state.cache, &changed_nfr_categories);
+        // A read or parse failure can return before the entry is updated. Its old
+        // result must not become reusable if the file is restored after a dependency changed.
+        for (name, entry) in &mut state.cache.specs {
+            if !skippable.contains(name) && entry.validated_nfrs.take().is_some() {
+                state.dirty = true;
+            }
+        }
+        skippable
+    } else {
+        HashSet::new()
     };
 
     let mut any_failed = false;
@@ -131,6 +142,7 @@ fn validate_directory(dir: &Path, check_deep: bool, seen: &mut HashSet<String>) 
 
         let mut ctx = ValidationContext {
             check_deep,
+            directory_nfr_hashes: nfr_discovery.as_ref().map(|d| &d.hashes),
             seen,
             graph_state: graph_state.as_mut(),
             nfr_specs: nfr_discovery.as_ref().map(|d| &d.specs),
@@ -292,10 +304,38 @@ fn validate_with_deps(
 
     deps::resolve_and_collect(&parsed.spec.dependencies, &mut res_ctx, 0);
 
-    update_graph_cache(parsed, &res_ctx, ctx);
+    // Directory validation also reports each dependency as a root. Use the same
+    // NFR verdict in the tree, and print diagnostics when the file is visited.
+    if ctx.directory_nfr_hashes.is_some()
+        && let Some(nfrs) = ctx.nfr_specs
+    {
+        for dep in res_ctx.resolved.values_mut() {
+            dep.valid = dep.valid && nfr_crossref::cross_validate(&dep.spec, nfrs).is_ok();
+        }
+    }
 
+    let mut valid = res_ctx.errors.is_empty();
+    for e in &res_ctx.errors {
+        eprintln!("{}", e);
+    }
+
+    if valid
+        && let Some(nfr_specs) = ctx.nfr_specs
+        && let Err(errors) = nfr_crossref::cross_validate(&parsed.spec, nfr_specs)
+    {
+        for e in &errors {
+            eprintln!("{}: {}", parsed.path.display(), e);
+        }
+        valid = false;
+    }
+
+    if !valid {
+        display::print_failure(&parsed.spec);
+    }
     if !ctx.seen.contains(&parsed.spec.name) {
-        display::print_success(&parsed.spec);
+        if valid {
+            display::print_success(&parsed.spec);
+        }
         ctx.seen.insert(parsed.spec.name.clone());
         let shallowest =
             display::compute_shallowest_depths(&parsed.spec.dependencies, &res_ctx.resolved);
@@ -320,32 +360,15 @@ fn validate_with_deps(
         }
     }
 
-    if !res_ctx.errors.is_empty() {
-        for e in &res_ctx.errors {
-            eprintln!("{}", e);
-        }
-        return false;
-    }
-
-    // Cross-validate NFR references if nfr_specs are available
-    if let Some(nfr_specs) = ctx.nfr_specs {
-        let has_nfr_refs = !parsed.spec.nfr_refs.is_empty()
-            || parsed.spec.behaviors.iter().any(|b| !b.nfr_refs.is_empty());
-        if has_nfr_refs && let Err(errors) = nfr_crossref::cross_validate(&parsed.spec, nfr_specs) {
-            for e in &errors {
-                eprintln!("{}: {}", parsed.path.display(), e);
-            }
-            return false;
-        }
-    }
-
-    true
+    update_graph_cache(parsed, &res_ctx, ctx, valid);
+    valid
 }
 
 fn update_graph_cache(
     parsed: &ParsedFile,
     res_ctx: &ResolutionContext,
     ctx: &mut ValidationContext,
+    valid: bool,
 ) {
     let state = match ctx.graph_state.as_mut() {
         Some(s) => s,
@@ -363,7 +386,8 @@ fn update_graph_cache(
                 content_hash: hash,
                 version: parsed.spec.version.clone(),
                 behavior_count: parsed.spec.behaviors.len(),
-                valid: res_ctx.errors.is_empty(),
+                valid,
+                validated_nfrs: None,
                 dependencies: parsed.spec.dep_names(),
                 path: parsed.path.display().to_string(),
                 nfr_categories: parsed.spec.all_nfr_categories(),
@@ -373,6 +397,29 @@ fn update_graph_cache(
             },
         );
         state.dirty = true;
+    }
+
+    // Only directory validation checks every spec in the same dependency tree.
+    // A changed file seen by another command must force its dependents to run.
+    if let Some(entry) = state.cache.specs.get_mut(&parsed.spec.name) {
+        if entry.valid != valid {
+            entry.valid = valid;
+            state.dirty = true;
+        }
+        if !valid && entry.validated_nfrs.take().is_some() {
+            state.dirty = true;
+        }
+        if valid && let Some(hashes) = ctx.directory_nfr_hashes {
+            let validated_nfrs = entry
+                .nfr_categories
+                .iter()
+                .map(|cat| hashes.get(cat).cloned())
+                .collect();
+            if entry.validated_nfrs != validated_nfrs {
+                entry.validated_nfrs = validated_nfrs;
+                state.dirty = true;
+            }
+        }
     }
 
     for (dep_name, rd) in &res_ctx.resolved {
@@ -391,6 +438,7 @@ fn update_graph_cache(
                         version: rd.spec.version.clone(),
                         behavior_count: rd.spec.behaviors.len(),
                         valid: rd.valid,
+                        validated_nfrs: None,
                         dependencies: rd.spec.dep_names(),
                         path: dep_path.display().to_string(),
                         nfr_categories: rd.spec.all_nfr_categories(),
@@ -423,7 +471,19 @@ fn compute_skippable(
             if let Ok(source) = io::read_file_safe(file) {
                 let hash = graph::content_hash(&source);
                 if let Some(entry) = cache.specs.get(stem) {
-                    hash_ok.insert(stem.to_string(), entry.content_hash == hash && entry.valid);
+                    let validated = entry.validated_nfrs.as_ref().is_some_and(|hashes| {
+                        hashes.len() == entry.nfr_categories.len()
+                            && entry.nfr_categories.iter().zip(hashes).all(|(cat, hash)| {
+                                cache
+                                    .nfrs
+                                    .get(cat)
+                                    .is_some_and(|nfr| &nfr.content_hash == hash)
+                            })
+                    });
+                    hash_ok.insert(
+                        stem.to_string(),
+                        entry.content_hash == hash && entry.valid && validated,
+                    );
                     continue;
                 }
             }
@@ -497,6 +557,7 @@ mod tests {
             version: "1.0.0".to_string(),
             behavior_count: 1,
             valid,
+            validated_nfrs: None,
             dependencies: deps.into_iter().map(String::from).collect(),
             path: "test.spec".to_string(),
             nfr_categories: nfr_cats.into_iter().map(String::from).collect(),

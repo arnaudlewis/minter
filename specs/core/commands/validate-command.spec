@@ -1,4 +1,4 @@
-spec validate-command v2.1.0
+spec validate-command v2.2.0
 title "Validate Command"
 
 description
@@ -521,6 +521,57 @@ behavior reject-broken-cross-reference [error_case]
   then emits stderr
     assert output contains "reliability"
     assert output contains "not found" or "missing"
+
+  then emits process_exit
+    assert code == 1
+
+
+behavior reject-unchecked-dependency [error_case]
+  "Check dependency versions even when the graph already contains both specs"
+
+  given
+    specs/a.spec requires b >= 2.0.0
+    specs/b.spec declares version 1.0.0
+    minter graph specs/ has recorded both files
+
+  when minter validate specs/
+
+  then emits stderr
+    assert output contains "requires >= 2.0.0"
+
+  then emits process_exit
+    assert code == 1
+
+
+behavior reject-partial-validation [error_case]
+  "Check NFR references after a shallow validation or dependency lookup"
+
+  given
+    specs/a.spec references performance#api-response-time
+    No file declares the performance category
+    A shallow MCP validation or a dependency lookup has recorded a.spec
+
+  when minter validate specs/
+
+  then emits stderr
+    assert output contains "performance"
+
+  then emits process_exit
+    assert code == 1
+
+
+behavior repeat-broken-reference-error [error_case]
+  "Report a missing NFR constraint on every run until the reference resolves"
+
+  given
+    specs/a.spec references performance#api-response-time
+    The constraint was removed from performance.nfr without changing a.spec
+    The previous directory validation reported the missing constraint
+
+  when minter validate specs/
+
+  then emits stderr
+    assert output contains "api-response-time"
 
   then emits process_exit
     assert code == 1

@@ -62,6 +62,7 @@ pub fn run_graph(dir: &Path, impacted: Option<&str>) -> i32 {
                     version: spec.version.clone(),
                     behavior_count: spec.behaviors.len(),
                     valid: true,
+                    validated_nfrs: None,
                     dependencies: dep_names.clone(),
                     path: path.display().to_string(),
                     nfr_categories: nfr_cats,

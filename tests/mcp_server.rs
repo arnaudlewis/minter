@@ -20,10 +20,15 @@ struct McpClient {
 
 impl McpClient {
     fn new() -> Self {
+        Self::in_dir(&std::env::current_dir().unwrap())
+    }
+
+    fn in_dir(dir: &std::path::Path) -> Self {
         let bin_path = assert_cmd::cargo::cargo_bin_cmd!("minter-mcp")
             .get_program()
             .to_owned();
         let mut child = Command::new(bin_path)
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -589,6 +594,27 @@ fn validate_file_pass() {
     assert_eq!(data["results"][0]["name"], "test-spec");
     assert!(data["results"][0]["behavior_count"].as_u64().unwrap() > 0);
     assert!(data["results"][0]["errors"].as_array().unwrap().is_empty());
+}
+
+// @minter:e2e validate-command/reject-partial-validation
+#[test]
+fn deep_cache_rechecks_shallow_mcp_success() {
+    let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
+    let source = common::valid_spec("a", "1.0.0", None).replace(
+        "behavior do-thing",
+        "nfr\n  performance#api-response-time\n\nbehavior do-thing",
+    );
+    let path = write_spec(&dir, "a", &source);
+    let result = client.call_tool("validate", json!({ "path": path, "deep": false }));
+    assert_eq!(json_content(&result)["results"][0]["status"], "pass");
+    assert!(common::read_graph_json(dir.path())["specs"]["a"].is_object());
+    common::minter()
+        .current_dir(dir.path())
+        .args(["validate", "."])
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("performance"));
 }
 
 // @minter:e2e validate-file-fail
@@ -3237,8 +3263,8 @@ behavior login-fail [error_case]
 #[test]
 /// mcp-server: validate-changes-detected-on-spec-modification
 fn validate_changes_detected_on_spec_modification() {
-    let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
     let path = write_spec(&dir, "user-auth", SPEC_V1_THREE_BEHAVIORS);
 
     // Step 1: First validate — creates baseline
@@ -3308,8 +3334,8 @@ fn validate_changes_detected_on_spec_modification() {
 #[test]
 /// mcp-server: validate-no-changes-on-unchanged-spec
 fn validate_no_changes_on_unchanged_spec() {
-    let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
     let path = write_spec(&dir, "user-auth", SPEC_V1_THREE_BEHAVIORS);
 
     // First validate — creates baseline

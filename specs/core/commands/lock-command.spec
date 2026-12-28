@@ -1,4 +1,4 @@
-spec lock-command v1.0.0
+spec lock-command v1.1.0
 title "Lock Command"
 
 description
@@ -6,8 +6,8 @@ description
   root. The lock captures the full integrity snapshot of the project:
   SHA-256 hashes for every spec, NFR, and test file, the dependency
   graph structure, and the behavior-to-test traceability matrix built
-  from @minter tags. The lock reuses the graph cache for spec and NFR
-  hashes and the coverage tag scanner for test mapping. It reads
+  from @minter tags. Lock validates the current files and uses the
+  same tag resolution as coverage for test mapping. It reads
   project paths from minter.config.json or falls back to conventions
   (specs/, tests/). The lock file is the source of truth for minter ci.
 
@@ -242,7 +242,42 @@ behavior lock-test-covers-multiple-specs [happy_path]
     assert specs/b.spec test_files contains tests/shared_test.rs with covers ["do-other"]
 
 
+behavior lock-resolved-tags [happy_path]
+  "Track custom test types and benchmarks independently in a shared file"
+
+  given
+    specs/a.spec has behavior do-thing
+    specs/nfr/performance.nfr defines api-latency
+    tests/shared.rs contains // @minter:benchmark #performance#api-latency
+    tests/shared.rs contains // @minter:smoke a/do-thing
+
+  when minter lock
+
+  then emits file minter.lock
+    assert tests/shared.rs covers do-thing in specs/a.spec
+    assert benchmark_files contains tests/shared.rs with the same hash
+    assert the order of the tags does not affect either mapping
+
+
 # Error cases
+
+behavior preserve-lock-on-validation-error [error_case]
+  "Validate dependencies and NFRs before replacing an existing lock"
+
+  given
+    minter.lock exists
+    A dependency version is incompatible, an NFR is invalid, a reference is missing, or a test file cannot be read
+
+  when minter lock
+
+  then emits stderr
+    assert output identifies the invalid file and the cause
+
+  then emits process_exit
+    assert code == 1
+    assert minter.lock is unchanged
+
+
 
 behavior reject-invalid-specs [error_case]
   "Fail when any spec file has validation errors"

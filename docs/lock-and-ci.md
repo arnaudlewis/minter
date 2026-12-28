@@ -24,7 +24,9 @@ minter lock
 
 Regenerate after modifying any `.spec`, `.nfr`, or tagged test file, after adding or removing spec or test files, and before committing. The dashboard header shows lock drift with a Regenerate button and a tooltip listing the drifted files.
 
-The lock file is written atomically (write to `.tmp`, then rename) — it will not be corrupted if the process is interrupted.
+The CLI and dashboard validate specs, dependency versions, NFRs, references and tags before writing a temporary file and renaming it to `minter.lock`. If validation fails, both preserve the previous lock. Fix the reported problem before retrying.
+
+A lock can record a project with no tests. CI still requires a test tag for every behavior. A tag links a test to a behavior. Run the test suite separately to verify that the tests pass.
 
 ### Commit the lock file
 
@@ -46,22 +48,24 @@ minter ci
 
 | # | Check | What it verifies |
 |---|-------|------------------|
-| 1 | Spec integrity | Every `.spec` file hash matches the lock |
-| 2 | NFR integrity | Every `.nfr` file hash matches the lock |
-| 3 | Dependency structure | All dependency edges resolve correctly |
-| 4 | Test integrity | Every tagged test file hash matches the lock |
-| 5 | Coverage | All spec behaviors covered by `@minter` tags (100%) |
-| 6 | Orphan detection | No `@minter` tags reference non-existent behaviors |
+| 1 | Spec integrity | Specs and NFR references are valid. Spec hashes and behavior lists match the lock |
+| 2 | NFR integrity | NFRs are valid and their hashes match the lock |
+| 3 | Dependency structure | Dependencies satisfy their version requirements and match the locked edges |
+| 4 | Test integrity | Test and benchmark hashes and behavior mappings match the lock |
+| 5 | Coverage | Every behavior has a tag that resolves to its own spec |
+| 6 | Orphan detection | Each tag resolves unambiguously to a behavior or benchmark constraint |
+
+If two specs declare the same behavior, qualify the tag with the spec name. For example, `@minter:e2e guide-command/guide-unknown-topic` covers only that spec. Custom types such as `@minter:smoke` follow the same rules as `unit` and `e2e`. A file containing both a behavior tag and a benchmark tag appears in both sections of the lock.
 
 ### What each failure means
 
 | Failure | Cause |
 |---------|-------|
-| Spec/NFR integrity | Files changed since last `minter lock` |
+| Spec/NFR integrity | A spec, NFR or reference is invalid or differs from the lock |
 | Dependency structure | Missing or incompatible dependency version |
-| Test integrity | Tagged test file changed since last lock |
+| Test integrity | A file or its association with a behavior or benchmark changed |
 | Coverage | Behaviors without `@minter`-tagged tests |
-| Orphan detection | Tests reference deleted or renamed behaviors |
+| Orphan detection | A tag is invalid, ambiguous or references a missing target |
 
 | Exit code | Meaning |
 |-----------|---------|
@@ -109,7 +113,7 @@ git add minter.lock
 git commit
 ```
 
-If `minter ci` fails locally, something drifted since your last lock. Fix the drift (regenerate lock, update tags, add missing coverage) before committing.
+If `minter ci` fails, check the reported files and references. Review changes to specs and test mappings before approving a new lock.
 
 ---
 
@@ -117,9 +121,9 @@ If `minter ci` fails locally, something drifted since your last lock. Fix the dr
 
 The dashboard header shows lock status at a glance:
 
-- **Aligned** — lock matches current files
-- **Drifted** — one or more files changed since last lock; hover for a tooltip listing the drifted files
-- **Regenerate** button — click to run `minter lock` from the browser
+- **Aligned** means the lock matches the current files and mappings.
+- **Drifted** indicates a difference or validation error. Hover over the status to see affected files.
+- **Regenerate** runs the same checks as `minter lock` before updating the snapshot.
 
 ---
 
