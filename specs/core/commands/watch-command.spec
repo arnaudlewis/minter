@@ -1,4 +1,4 @@
-spec watch-command v2.1.0
+spec watch-command v2.2.0
 title "Watch Command"
 
 description
@@ -75,6 +75,20 @@ behavior watch-initial-validation [happy_path]
 
   then emits stderr
     assert output contains validation error for b
+
+
+behavior watch-ready-on-first-save [edge_case]
+  "Observe saves as soon as the watching banner appears"
+
+  given
+    A valid spec is watched by its relative path
+    The watching banner has just appeared
+
+  when the editor replaces the file and then saves another version after the first result
+
+  then emits stdout
+    assert the first result shows the replacement version
+    assert the next result shows the second version at the same path
 
 
 # Re-validation on changes

@@ -383,10 +383,8 @@ fn parse_tag_line(line: &str, file: &Path, line_num: usize) -> Option<MinterTag>
     // Match // @minter... or # @minter...
     let after_comment = if let Some(rest) = trimmed.strip_prefix("//") {
         rest.trim_start()
-    } else if let Some(rest) = trimmed.strip_prefix('#') {
-        rest.trim_start()
     } else {
-        return None;
+        trimmed.strip_prefix('#')?.trim_start()
     };
 
     if !after_comment.starts_with("@minter") {

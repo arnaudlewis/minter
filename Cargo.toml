@@ -68,6 +68,10 @@ harness = false
 name = "large_tree_scaling"
 harness = false
 
+[[bench]]
+name = "watch_revalidation_latency"
+harness = false
+
 [profile.release]
 opt-level = 3
 lto = "fat"

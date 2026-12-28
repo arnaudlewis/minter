@@ -201,22 +201,8 @@ fn watch_graceful_shutdown() {
         libc::kill(child.id() as libc::pid_t, libc::SIGINT);
     }
 
-    // Wait for process to exit — accept exit code 0 (graceful) or signal
-    // termination by SIGINT (Linux default disposition can fire before handler completes)
     let status = child.wait().expect("should wait for child");
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        assert!(
-            status.success() || status.signal() == Some(libc::SIGINT),
-            "should exit cleanly or via SIGINT, got: {status}"
-        );
-    }
-    #[cfg(not(unix))]
-    assert!(
-        status.success(),
-        "should exit with code 0 after SIGINT, got: {status}"
-    );
+    assert!(status.success(), "expected a clean shutdown, got {status}");
 
     // graph.json should be written
     let graph = read_graph_json(dir.path());
@@ -230,42 +216,27 @@ fn watch_graceful_shutdown() {
 #[test]
 fn watch_detect_new_file() {
     let dir = tempfile::TempDir::new().unwrap();
-    fs::write(dir.path().join("a.spec"), valid_spec("a", "1.0.0", None)).unwrap();
+    let specs = dir.path().join("specs");
+    fs::create_dir_all(specs.join("nested")).unwrap();
+    fs::write(specs.join("nested/a.spec"), valid_spec("a", "1.0.0", None)).unwrap();
+    std::os::unix::fs::symlink(&specs, dir.path().join("alias")).unwrap();
 
     let mut child = Command::new(minter_bin())
         .current_dir(dir.path())
-        .arg("watch")
-        .arg(dir.path())
+        .args(["watch", "alias"])
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
-        .expect("failed to spawn minter watch");
-
-    let stdout = child.stdout.take().unwrap();
-    let receiver = LineReceiver::new(stdout);
-
-    // Wait for initial watch message
+        .unwrap();
+    let receiver = LineReceiver::new(child.stdout.take().unwrap());
+    let timeout = Duration::from_secs(3);
     receiver
-        .wait_for(
-            |l| l.to_lowercase().contains("watch"),
-            Duration::from_secs(10),
-        )
-        .expect("should see initial watch message");
-
-    // Wait for watcher setup, then create a new spec file
-    std::thread::sleep(Duration::from_millis(500));
-    fs::write(dir.path().join("d.spec"), valid_spec("d", "1.0.0", None)).unwrap();
-
-    // Should see output about the new file
-    let line = receiver.wait_for(
-        |l| l.contains("d") || l.contains("new") || l.contains("created") || l.contains("detected"),
-        Duration::from_secs(10),
-    );
-
-    assert!(line.is_some(), "should detect and report new spec file");
-
+        .wait_for(|l| l.contains("watching "), timeout)
+        .unwrap();
+    fs::write(specs.join("d.spec"), valid_spec("d", "1.0.0", None)).unwrap();
+    let result = receiver.wait_for(|l| l.contains("d v1.0.0"), timeout);
     let _ = child.kill();
     let _ = child.wait();
+    assert!(result.is_some(), "missed creation at the symlinked root");
 }
 
 // @minter:e2e watch-report-broken-deps-on-delete
@@ -354,9 +325,6 @@ fn watch_debounce() {
         )
         .expect("should see initial watch message");
 
-    // Wait for watcher setup
-    std::thread::sleep(Duration::from_millis(500));
-
     // Rapid successive writes (5 writes in quick succession)
     for i in 0..5 {
         fs::write(
@@ -370,24 +338,16 @@ fn watch_debounce() {
     // Wait for debounce to settle and collect output
     let lines = receiver.collect_for(Duration::from_secs(5));
 
-    // Count validation cycles (each cycle should show "✓" for the spec)
-    let validation_count = lines
-        .iter()
-        .filter(|l| l.contains('\u{2713}') && l.contains("a"))
-        .count();
-
-    assert!(
-        validation_count <= 2,
-        "rapid changes should be debounced into at most 2 validation cycles, got {}",
-        validation_count
-    );
-    assert!(
-        validation_count >= 1,
-        "should still validate at least once after rapid changes"
-    );
-
     let _ = child.kill();
     let _ = child.wait();
+    let changes = lines
+        .iter()
+        .filter(|l| l.contains("changed: a.spec"))
+        .count();
+    let results: Vec<_> = lines.iter().filter(|l| l.contains('✓')).collect();
+    assert_eq!(changes, 1, "the validator must not trigger its own saves");
+    assert_eq!(results.len(), 1, "expected one result for the batch");
+    assert!(results[0].contains("a v1.4.0"));
 }
 
 // @minter:e2e watch-file-fixed-invalid-to-valid
@@ -1413,4 +1373,75 @@ fn watch_integrate_new_nfr_file() {
 
     let _ = child.kill();
     let _ = child.wait();
+}
+
+// @minter:e2e watch-command/watch-ready-on-first-save
+#[test]
+fn watch_ready_on_first_save() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("a.spec");
+    fs::write(&path, valid_spec("a", "1.0.0", None)).unwrap();
+    let mut child = Command::new(minter_bin())
+        .current_dir(dir.path())
+        .args(["watch", "a.spec"])
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = LineReceiver::new(child.stdout.take().unwrap());
+    let seen = |text: &str| {
+        lines
+            .wait_for(|line| line.contains(text), Duration::from_secs(3))
+            .is_some()
+    };
+
+    // Save immediately at readiness, then edit the replacement in place.
+    let ready = seen("watching ");
+    let replacement = dir.path().join("editor.tmp");
+    fs::write(&replacement, valid_spec("a", "1.1.0", None)).unwrap();
+    fs::rename(replacement, &path).unwrap();
+    let replaced = ready && seen("✓ a v1.1.0");
+    fs::write(&path, valid_spec("a", "1.2.0", None)).unwrap();
+    let saved = replaced && seen("✓ a v1.2.0");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(ready, "watch did not start");
+    assert!(replaced, "missed the first save after the banner");
+    assert!(saved, "stopped watching after a file replacement");
+}
+
+// @minter:e2e watch-command/watch-file-becomes-unreadable
+#[cfg(target_os = "macos")]
+#[test]
+fn watch_unreadable_directory_does_not_delete_specs() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let nested = dir.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("a.spec"), valid_spec("a", "1.0.0", None)).unwrap();
+    let mut child = Command::new(minter_bin())
+        .current_dir(dir.path())
+        .args(["watch", "."])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let out = LineReceiver::new(child.stdout.take().unwrap());
+    let err = LineReceiver::new(child.stderr.take().unwrap());
+    let timeout = Duration::from_secs(3);
+    out.wait_for(|l| l.contains("watching "), timeout).unwrap();
+
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(dir.path().join("b.spec"), valid_spec("b", "1.0.0", None)).unwrap();
+    let validated = out.wait_for(|l| l.contains("b v1.0.0"), timeout);
+    let warning = err.wait_for(|l| l.contains("nested") && l.contains("ermission"), timeout);
+    unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
+    let status = child.wait().unwrap();
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(status.success());
+    assert!(
+        validated.is_some(),
+        "watch stalled on the unreadable folder"
+    );
+    assert!(read_graph_json(dir.path())["specs"]["a"].is_object());
+    assert!(warning.is_some(), "missing directory read error");
 }

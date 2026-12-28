@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use notify_debouncer_mini::{DebouncedEventKind, new_debouncer};
+#[cfg(target_os = "macos")]
+mod macos;
 
 use crate::cli::display::{self, CYAN, GREEN, RED, RESET, YELLOW};
 use crate::core::discover;
@@ -20,8 +20,40 @@ use crate::core::validation::nfr_semantic;
 use crate::core::validation::semantic;
 use crate::model::Spec;
 
-fn is_spec_or_nfr_ext(ext: &str) -> bool {
-    ext == "spec" || ext == "nfr"
+const DEBOUNCE: Duration = Duration::from_millis(300);
+const TICK: Duration = Duration::from_millis(60);
+
+fn is_input(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("spec" | "nfr")
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn subscribe(
+    dir: &Path,
+) -> notify::Result<(
+    notify::RecommendedWatcher,
+    std::sync::mpsc::Receiver<PathBuf>,
+)> {
+    use notify::Watcher;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        match result {
+            // Reading a spec during validation must not schedule another validation.
+            Ok(event) if !event.kind.is_access() => {
+                for path in event.paths.into_iter().filter(|p| is_input(p)) {
+                    let _ = tx.send(path);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("watch error: {e}"),
+        }
+    })?;
+    watcher.watch(dir, notify::RecursiveMode::Recursive)?;
+    Ok((watcher, rx))
 }
 
 fn file_ext_display(path: &Path) -> &str {
@@ -46,15 +78,35 @@ pub fn run_watch(path: &Path) -> i32 {
         return 1;
     }
 
-    // Determine the watch directory and optional single-file filter
-    let (dir, single_file) = if path.is_file() {
-        let parent = path.parent().unwrap_or(Path::new("."));
-        (parent.to_path_buf(), Some(path.to_path_buf()))
+    // A bare filename has an empty parent. Match the absolute paths emitted by notify.
+    let absolute = match std::path::absolute(path) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("error: cannot resolve {}: {e}", path.display());
+            return 1;
+        }
+    };
+    let (dir, single_file) = if absolute.is_file() {
+        (
+            absolute.parent().unwrap_or(Path::new(".")),
+            Some(absolute.as_path()),
+        )
     } else {
-        (path.to_path_buf(), None)
+        (absolute.as_path(), None)
     };
 
-    let mut cache = initial_validate(&dir);
+    #[cfg(target_os = "macos")]
+    let mut snapshot = macos::Snapshot::scan(dir);
+    #[cfg(not(target_os = "macos"))]
+    let (_watcher, rx) = match subscribe(dir) {
+        Ok(watch) => watch,
+        Err(e) => {
+            eprintln!("error: cannot watch {}: {e}", path.display());
+            return 1;
+        }
+    };
+
+    let mut cache = initial_validate(dir);
 
     // Check for empty directory (no spec or nfr files found)
     if cache.specs.is_empty() && cache.nfrs.is_empty() {
@@ -67,67 +119,44 @@ pub fn run_watch(path: &Path) -> i32 {
         eprintln!("warning: failed to save initial graph: {}", e);
     }
 
-    if single_file.is_some() {
-        println!("{}watching {}{}", CYAN, path.display(), RESET);
-    } else {
-        println!("{}watching {}{}", CYAN, dir.display(), RESET);
-    }
-    let _ = std::io::stdout().flush();
-
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
-    ctrlc::set_handler(move || {
-        r.store(false, Ordering::SeqCst);
-    })
-    .expect("failed to set SIGINT handler");
+    if let Err(e) = ctrlc::set_handler(move || r.store(false, Ordering::SeqCst)) {
+        eprintln!("error: failed to set SIGINT handler: {e}");
+        return 1;
+    }
 
-    let (tx, rx) = mpsc::channel();
-    let mut debouncer =
-        new_debouncer(Duration::from_millis(300), tx).expect("failed to create file watcher");
+    println!("{}watching {}{}", CYAN, path.display(), RESET);
+    let _ = std::io::stdout().flush();
 
-    debouncer
-        .watcher()
-        .watch(&dir, notify::RecursiveMode::Recursive)
-        .expect("failed to watch directory");
-
+    let mut pending = HashMap::new();
     while running.load(Ordering::SeqCst) {
-        match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(Ok(events)) => {
-                let spec_events: Vec<_> = events
-                    .iter()
-                    .filter(|e| {
-                        if e.kind != DebouncedEventKind::Any {
-                            return false;
-                        }
-                        let is_spec_or_nfr = e
-                            .path
-                            .extension()
-                            .and_then(|ext| ext.to_str())
-                            .is_some_and(is_spec_or_nfr_ext);
-                        if !is_spec_or_nfr {
-                            return false;
-                        }
-                        // If watching a single file, filter to that file and its dependents
-                        if let Some(ref sf) = single_file {
-                            return e.path == *sf || is_dependent_of(&e.path, sf, &cache);
-                        }
-                        true
-                    })
-                    .collect();
+        std::thread::sleep(TICK);
+        #[cfg(target_os = "macos")]
+        let changes = snapshot.changes(dir);
+        #[cfg(not(target_os = "macos"))]
+        let changes = rx.try_iter();
 
-                if !spec_events.is_empty() {
-                    handle_watch_events(&spec_events, &dir, &mut cache);
-
-                    if let Err(e) = cache.save(&graph_path) {
-                        eprintln!("warning: failed to save graph: {}", e);
-                    }
-                }
+        for changed in changes {
+            if single_file
+                .is_none_or(|file| changed == file || is_dependent_of(&changed, file, &cache))
+            {
+                pending.insert(changed, Instant::now());
             }
-            Ok(Err(errors)) => {
-                eprintln!("watch error: {}", errors);
+        }
+        let mut ready = Vec::new();
+        pending.retain(|path, last_save| {
+            if last_save.elapsed() < DEBOUNCE {
+                return true;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            ready.push(path.clone());
+            false
+        });
+        if !ready.is_empty() {
+            handle_watch_events(&ready, dir, &mut cache);
+            if let Err(e) = cache.save(&graph_path) {
+                eprintln!("warning: failed to save graph: {e}");
+            }
         }
     }
 
@@ -151,11 +180,7 @@ fn is_dependent_of(changed: &Path, watched: &Path, cache: &GraphCache) -> bool {
     false
 }
 
-fn handle_watch_events(
-    spec_events: &[&notify_debouncer_mini::DebouncedEvent],
-    dir: &Path,
-    cache: &mut GraphCache,
-) {
+fn handle_watch_events(spec_events: &[PathBuf], dir: &Path, cache: &mut GraphCache) {
     let (changed, deleted, new) = classify_events(spec_events, cache);
     handle_deletions(&deleted, cache);
     handle_new_files(&new, dir, cache);
@@ -165,7 +190,7 @@ fn handle_watch_events(
 }
 
 fn classify_events(
-    spec_events: &[&notify_debouncer_mini::DebouncedEvent],
+    spec_events: &[PathBuf],
     cache: &GraphCache,
 ) -> (
     HashMap<String, std::path::PathBuf>,
@@ -176,8 +201,7 @@ fn classify_events(
     let mut deleted_files: HashMap<String, String> = HashMap::new();
     let mut new_files: HashMap<String, std::path::PathBuf> = HashMap::new();
 
-    for event in spec_events {
-        let path = &event.path;
+    for path in spec_events {
         let name = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -187,7 +211,14 @@ fn classify_events(
             continue;
         }
 
-        if !path.exists() {
+        let exists = match path.try_exists() {
+            Ok(exists) => exists,
+            Err(e) => {
+                eprintln!("watch error: {}: {e}", path.display());
+                continue;
+            }
+        };
+        if !exists {
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())
