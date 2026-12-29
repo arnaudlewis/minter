@@ -717,3 +717,106 @@ fn graph_command_computes_new_behaviors() {
         "behaviors should contain 'do-thing'"
     );
 }
+
+fn run_in(root: &std::path::Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    minter()
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .args(args)
+        .assert()
+}
+
+// @minter:e2e validate-command/reject-unchecked-dependency cli-display/display-failure-line
+#[test]
+fn deep_cache_checks_versions_after_graph() {
+    let (_dir, root) = temp_dir_with_specs(&[
+        ("a", &valid_spec("a", "1.0.0", Some(("b", "2.0.0")))),
+        ("b", &valid_spec("b", "1.0.0", None)),
+    ]);
+    run_in(&root, &["graph", "."]).success();
+    run_in(&root, &["validate", "."])
+        .code(1)
+        .stderr(predicate::str::contains("requires >= 2.0.0"))
+        .stdout(predicate::str::contains("✗ a v1.0.0"));
+}
+
+// @minter:e2e validate-command/reject-partial-validation
+#[test]
+fn deep_cache_checks_indirectly_resolved_specs() {
+    let (_dir, root) = temp_dir_with_specs(&[
+        ("a", &valid_spec("a", "1.0.0", Some(("b", "1.0.0")))),
+        ("b", &spec_with_nfr_ref("b", "1.0.0", "performance")),
+    ]);
+    run_in(&root, &["validate", "--deep", "./a.spec"]).success();
+    run_in(&root, &["validate", "."])
+        .code(1)
+        .stderr(predicate::str::contains("performance"))
+        .stdout(predicate::str::contains("✗ b v1.0.0"))
+        .stdout(predicate::str::contains("✓ b v1.0.0").not());
+}
+
+// @minter:e2e validate-command/repeat-broken-reference-error
+#[test]
+fn deep_cache_rechecks_nfr_only_edits_until_repaired() {
+    let (_dir, root) = common::temp_dir_with_spec_and_nfrs(
+        "a",
+        &spec_with_nfr_ref("a", "1.0.0", "performance"),
+        &[("performance", common::VALID_NFR)],
+    );
+    let validate = || run_in(&root, &["validate", "."]);
+    validate().success();
+    let path = root.join("performance.nfr");
+    fs::write(
+        &path,
+        common::VALID_NFR.replace("api-response-time", "latency"),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        validate()
+            .code(1)
+            .stderr(predicate::str::contains("api-response-time"))
+            .stdout(predicate::str::contains("✗ a v1.0.0"));
+    }
+    fs::write(path, common::VALID_NFR).unwrap();
+    validate().success();
+}
+
+// @minter:e2e validate-command/reject-broken-cross-reference
+#[test]
+fn deep_cache_detects_deleted_nfr_after_graph_refresh() {
+    let (_dir, root) = common::temp_dir_with_spec_and_nfrs(
+        "a",
+        &spec_with_nfr_ref("a", "1.0.0", "performance"),
+        &[("performance", common::VALID_NFR)],
+    );
+    run_in(&root, &["validate", "."]).success();
+    fs::remove_file(root.join("performance.nfr")).unwrap();
+    run_in(&root, &["graph", "."]).success();
+    run_in(&root, &["validate", "."])
+        .code(1)
+        .stderr(predicate::str::contains("performance"));
+}
+
+// @minter:e2e validate-command/reject-broken-cross-reference
+#[test]
+fn deep_cache_distrusts_legacy_valid_flag() {
+    let (_dir, root) =
+        temp_dir_with_specs(&[("a", &spec_with_nfr_ref("a", "1.0.0", "performance"))]);
+    run_in(&root, &["graph", "."]).success();
+    let graph = read_graph_json(&root);
+    let legacy = serde_json::json!({
+        "schema_version": 4,
+        "specs": {"a": {
+            "content_hash": graph["specs"]["a"]["content_hash"],
+            "version": "1.0.0",
+            "behavior_count": 1,
+            "dependencies": [],
+            "nfr_categories": ["performance"],
+            "valid": true
+        }}
+    });
+    write_graph_json(&root, &legacy.to_string());
+    run_in(&root, &["validate", "."])
+        .code(1)
+        .stderr(predicate::str::contains("performance"));
+}

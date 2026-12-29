@@ -110,6 +110,7 @@ fn upsert_spec_and_detect_changes(
             version: spec.version.clone(),
             behavior_count: spec.behaviors.len(),
             valid: is_valid,
+            validated_nfrs: None,
             dependencies: spec.dep_names(),
             path: path_str.to_string(),
             nfr_categories: spec.all_nfr_categories(),
@@ -438,7 +439,8 @@ pub(super) fn validate_file(
         (None, None)
     };
 
-    let v = validate_core::validate_spec(&source, None, siblings.as_ref(), nfr_specs_map.as_ref());
+    let v =
+        validate_core::validate_spec_file(&source, path, siblings.as_ref(), nfr_specs_map.as_ref());
 
     if !deep {
         // Shallow mode: compute changes for this single spec if it passed
@@ -601,8 +603,12 @@ pub(super) fn validate_directory(dir: &Path, path_str: &str) -> Result<CallToolR
                 }
             };
             let siblings = discover::discover_specs(dir, Some(file_path));
-            let v =
-                validate_core::validate_spec(&source, None, Some(&siblings), Some(&nfr_specs_map));
+            let v = validate_core::validate_spec_file(
+                &source,
+                file_path,
+                Some(&siblings),
+                Some(&nfr_specs_map),
+            );
 
             if let Some(spec) = &v.spec {
                 if v.semantic_errors.is_empty() {
@@ -741,6 +747,7 @@ mod tests {
             version: "1.0.0".to_string(),
             behavior_count: 0,
             valid: true,
+            validated_nfrs: None,
             dependencies: vec![],
             path: "test.spec".to_string(),
             nfr_categories: vec![],

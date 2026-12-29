@@ -519,7 +519,7 @@ impl MinterServer {
                 Err(_) => continue,
             };
 
-            let validation_status = if semantic::validate(&spec).is_ok() {
+            let validation_status = if semantic::validate_file(&spec, spec_path).is_ok() {
                 "valid"
             } else {
                 "invalid"

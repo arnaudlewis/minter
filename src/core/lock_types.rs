@@ -1,47 +1,43 @@
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize)]
+// Keep fields in alphabetical order to preserve the version 1 JSON layout.
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct LockFile {
-    #[allow(dead_code)]
-    pub version: u64,
-    pub specs: BTreeMap<String, LockSpec>,
-    #[serde(default)]
-    pub nfrs: BTreeMap<String, LockNfr>,
     #[serde(default)]
     pub benchmark_files: BTreeMap<String, LockBenchmarkFile>,
+    #[serde(default)]
+    pub nfrs: BTreeMap<String, LockNfr>,
+    pub specs: BTreeMap<String, LockSpec>,
+    pub version: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct LockBenchmarkFile {
     pub hash: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct LockSpec {
-    pub hash: String,
-    #[allow(dead_code)]
     pub behaviors: Vec<String>,
     #[serde(default)]
-    #[allow(dead_code)]
     pub dependencies: Vec<String>,
+    pub hash: String,
     #[serde(default)]
-    #[allow(dead_code)]
     pub nfrs: Vec<String>,
     #[serde(default)]
     pub test_files: BTreeMap<String, LockTestFile>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct LockNfr {
     pub hash: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct LockTestFile {
-    pub hash: String,
     #[serde(default)]
-    #[allow(dead_code)]
     pub covers: Vec<String>,
+    pub hash: String,
 }

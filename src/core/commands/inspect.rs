@@ -35,6 +35,15 @@ pub fn run_inspect(file: &Path) -> i32 {
         }
     };
 
+    if let Err(errors) =
+        crate::core::validation::semantic::validate_file(&spec, &io::spec_path_on_disk(file))
+    {
+        for error in errors {
+            eprintln!("{}: {error}", file.display());
+        }
+        return 1;
+    }
+
     let result = inspect_core::inspect_spec(&spec);
 
     // Header

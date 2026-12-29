@@ -20,10 +20,15 @@ struct McpClient {
 
 impl McpClient {
     fn new() -> Self {
+        Self::in_dir(&std::env::current_dir().unwrap())
+    }
+
+    fn in_dir(dir: &std::path::Path) -> Self {
         let bin_path = assert_cmd::cargo::cargo_bin_cmd!("minter-mcp")
             .get_program()
             .to_owned();
         let mut child = Command::new(bin_path)
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -591,6 +596,45 @@ fn validate_file_pass() {
     assert!(data["results"][0]["errors"].as_array().unwrap().is_empty());
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_fails_mcp_file_and_directory_validation() {
+    let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
+    let file = write_spec(&dir, "renamed", VALID_SPEC);
+    for path in [file.as_path(), dir.path()] {
+        let result = client.call_tool("validate", json!({ "path": path }));
+        let data = json_content(&result);
+        assert_eq!(data["results"][0]["status"], "fail");
+        let errors = data["results"][0]["errors"].to_string();
+        assert!(errors.contains("spec renamed") && errors.contains("spec test-spec"));
+    }
+    assert!(is_error(
+        &client.call_tool("inspect", json!({ "path": file }))
+    ));
+}
+
+// @minter:e2e validate-command/reject-partial-validation
+#[test]
+fn deep_cache_rechecks_shallow_mcp_success() {
+    let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
+    let source = common::valid_spec("a", "1.0.0", None).replace(
+        "behavior do-thing",
+        "nfr\n  performance#api-response-time\n\nbehavior do-thing",
+    );
+    let path = write_spec(&dir, "a", &source);
+    let result = client.call_tool("validate", json!({ "path": path, "deep": false }));
+    assert_eq!(json_content(&result)["results"][0]["status"], "pass");
+    assert!(common::read_graph_json(dir.path())["specs"]["a"].is_object());
+    common::minter()
+        .current_dir(dir.path())
+        .args(["validate", "."])
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("performance"));
+}
+
 // @minter:e2e validate-file-fail
 #[test]
 /// mcp-server: validate-file-fail
@@ -702,7 +746,7 @@ fn validate_nonexistent_path() {
 fn validate_mixed_results() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "valid-spec", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(&dir, "broken", BROKEN_SPEC);
 
     let result = client.call_tool("validate", json!({ "path": dir.path().to_str().unwrap() }));
@@ -772,7 +816,7 @@ fn validate_nfr_result_fields() {
 fn validate_summary_fields() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "valid-spec", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(&dir, "broken", BROKEN_SPEC);
     write_nfr(&dir, "performance", VALID_NFR);
 
@@ -2306,7 +2350,7 @@ fn graph_nonexistent_directory() {
 fn list_specs_returns_all_specs() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "alpha", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(
         &dir,
         "beta",
@@ -3237,8 +3281,8 @@ behavior login-fail [error_case]
 #[test]
 /// mcp-server: validate-changes-detected-on-spec-modification
 fn validate_changes_detected_on_spec_modification() {
-    let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
     let path = write_spec(&dir, "user-auth", SPEC_V1_THREE_BEHAVIORS);
 
     // Step 1: First validate — creates baseline
@@ -3308,8 +3352,8 @@ fn validate_changes_detected_on_spec_modification() {
 #[test]
 /// mcp-server: validate-no-changes-on-unchanged-spec
 fn validate_no_changes_on_unchanged_spec() {
-    let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
     let path = write_spec(&dir, "user-auth", SPEC_V1_THREE_BEHAVIORS);
 
     // First validate — creates baseline

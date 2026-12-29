@@ -1105,3 +1105,225 @@ fn ci_multi_test_dirs() {
         .success()
         .stdout(predicate::str::contains("pass test integrity"));
 }
+
+// @minter:e2e ci-command/reject-invalid-locked-project lock-command/preserve-lock-on-validation-error
+#[test]
+fn matching_hashes_do_not_authorize_an_incompatible_dependency() {
+    let a = spec_with_dep("a", "1.0.0", "do-thing", "b").replace(">= 1.0.0", ">= 2.0.0");
+    let b = spec_one_behavior("b", "1.0.0", "do-other");
+    let test = "// @minter:unit do-thing do-other\n";
+    let lock = build_lock(
+        &[
+            ("specs/a.spec", &a, &["do-thing"], &["specs/b.spec"], &[]),
+            ("specs/b.spec", &b, &["do-other"], &[], &[]),
+        ],
+        &[],
+        &[("tests/shared.rs", test, &["do-thing", "do-other"])],
+    );
+    let dir = setup_project(
+        &[("a.spec", &a), ("b.spec", &b)],
+        &[],
+        &[("shared.rs", test)],
+        &lock,
+    );
+    for command in ["ci", "lock"] {
+        minter()
+            .arg(command)
+            .current_dir(dir.path())
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("requires >= 2.0.0"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("minter.lock")).unwrap(),
+            lock
+        );
+    }
+}
+
+// @minter:e2e ci-command/reject-invalid-locked-project
+#[test]
+fn ci_rechecks_nfr_references_in_existing_locks() {
+    let a = spec_with_nfr("a", "1.0.0", "do-thing", "performance");
+    let nfr = nfr_performance().replace("api-latency", "new-latency");
+    let test = "// @minter:unit do-thing\n";
+    let lock = build_lock(
+        &[(
+            "specs/a.spec",
+            &a,
+            &["do-thing"],
+            &[],
+            &["performance#api-latency"],
+        )],
+        &[("specs/nfr/performance.nfr", &nfr)],
+        &[("tests/a.rs", test, &["do-thing"])],
+    );
+    let dir = setup_project(
+        &[("a.spec", &a)],
+        &[("performance.nfr", &nfr)],
+        &[("a.rs", test)],
+        &lock,
+    );
+    minter()
+        .arg("ci")
+        .current_dir(dir.path())
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("api-latency"));
+}
+
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_fails_lock_and_ci_without_replacing_lock() {
+    let spec = spec_one_behavior("user-auth", "1.0.0", "do-thing");
+    let dir = setup_project(
+        &[("user-auth.spec", &spec)],
+        &[],
+        &[("auth.rs", "// @minter:unit do-thing\n")],
+        "",
+    );
+    minter()
+        .current_dir(dir.path())
+        .arg("lock")
+        .assert()
+        .success();
+    let lock = dir.path().join("minter.lock");
+    let original = fs::read(&lock).unwrap();
+    fs::write(
+        dir.path().join("specs/user-auth.spec"),
+        spec.replace("spec user-auth", "spec config"),
+    )
+    .unwrap();
+    for command in ["lock", "ci"] {
+        minter()
+            .current_dir(dir.path())
+            .arg(command)
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("spec user-auth"))
+            .stderr(predicate::str::contains("spec config"));
+        assert_eq!(fs::read(&lock).unwrap(), original);
+    }
+}
+
+// @minter:e2e ci-command/ci-resolves-qualified-tags
+#[test]
+fn ci_keeps_same_named_behaviors_separate() {
+    let a = spec_one_behavior("a", "1.0.0", "handle-error");
+    let b = spec_one_behavior("b", "1.0.0", "handle-error");
+    let test = "// @minter:unit a/handle-error\n";
+    let dir = setup_project(
+        &[("a.spec", &a), ("b.spec", &b)],
+        &[],
+        &[("shared.rs", test)],
+        "",
+    );
+    minter()
+        .arg("lock")
+        .current_dir(dir.path())
+        .assert()
+        .success();
+    minter()
+        .arg("ci")
+        .current_dir(dir.path())
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("b/handle-error"));
+    for (tag, reason) in [
+        ("handle-error", "ambiguous"),
+        ("missing/handle-error", "unknown spec"),
+    ] {
+        fs::write(
+            dir.path().join("tests/shared.rs"),
+            format!("// @minter:unit {tag}\n"),
+        )
+        .unwrap();
+        minter()
+            .arg("ci")
+            .current_dir(dir.path())
+            .assert()
+            .code(1)
+            .stdout(predicate::str::contains("FAIL orphan"))
+            .stderr(predicate::str::contains(reason));
+    }
+}
+
+// @minter:e2e ci-command/detect-mapping-drift
+#[test]
+fn ci_compares_test_mappings_even_with_matching_hashes() {
+    let a = spec_one_behavior("a", "1.0.0", "do-thing");
+    let test = "// @minter:unit do-thing\n";
+    let lock = build_lock(
+        &[("specs/a.spec", &a, &["do-thing"], &[], &[])],
+        &[],
+        &[("tests/a.rs", test, &["do-thing"])],
+    )
+    .replace("\"covers\": [\"do-thing\"]", "\"covers\": []");
+    let dir = setup_project(&[("a.spec", &a)], &[], &[("a.rs", test)], &lock);
+    minter()
+        .arg("ci")
+        .current_dir(dir.path())
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("tests/a.rs").and(predicate::str::contains("mapping")));
+}
+
+// @minter:e2e lock-command/lock-resolved-tags ci-command/ci-resolves-qualified-tags
+#[test]
+fn lock_and_ci_track_custom_types_and_benchmarks_in_either_order() {
+    let a = spec_one_behavior("a", "1.0.0", "do-thing");
+    let dir = setup_project(
+        &[("a.spec", &a)],
+        &[("performance.nfr", nfr_performance())],
+        &[],
+        "",
+    );
+    let smoke = "// @minter:smoke a/do-thing\n";
+    let bench = "// @minter:benchmark #performance#api-latency\n";
+    for content in [format!("{bench}{smoke}"), format!("{smoke}{bench}")] {
+        fs::write(dir.path().join("tests/shared.rs"), &content).unwrap();
+        minter()
+            .arg("lock")
+            .current_dir(dir.path())
+            .assert()
+            .success();
+        let lock: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("minter.lock")).unwrap()).unwrap();
+        let test = &lock["specs"]["specs/a.spec"]["test_files"]["tests/shared.rs"];
+        assert_eq!(test["covers"], serde_json::json!(["do-thing"]));
+        assert_eq!(test["hash"], sha256_hex(&content));
+        assert_eq!(
+            test["hash"],
+            lock["benchmark_files"]["tests/shared.rs"]["hash"]
+        );
+        minter()
+            .arg("ci")
+            .current_dir(dir.path())
+            .assert()
+            .success();
+    }
+}
+
+// @minter:e2e ci-command/detect-deleted-test-in-lock ci-command/detect-new-test-not-in-lock ci-command/report-all-failures
+#[test]
+fn ci_reports_test_drift_alongside_added_and_deleted_specs() {
+    let a = spec_one_behavior("a", "1.0.0", "do-thing");
+    let b = spec_one_behavior("b", "1.0.0", "do-other");
+    let lock = build_lock(
+        &[("specs/a.spec", &a, &["do-thing"], &[], &[])],
+        &[],
+        &[("tests/a.rs", "// @minter:unit do-thing\n", &["do-thing"])],
+    );
+    let dir = setup_project(
+        &[("b.spec", &b)],
+        &[],
+        &[("b.rs", "// @minter:unit do-other\n")],
+        &lock,
+    );
+    minter()
+        .arg("ci")
+        .current_dir(dir.path())
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("FAIL test integrity"))
+        .stderr(predicate::str::contains("tests/a.rs").and(predicate::str::contains("tests/b.rs")));
+}

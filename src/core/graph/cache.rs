@@ -28,6 +28,10 @@ pub struct CachedEntry {
     pub version: String,
     pub behavior_count: usize,
     pub valid: bool,
+    /// NFR hashes in category order after successful directory validation.
+    /// Legacy entries and partial checks have no reusable directory result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validated_nfrs: Option<Vec<String>>,
     pub dependencies: Vec<String>,
     #[serde(default)]
     pub path: String,
@@ -401,6 +405,7 @@ mod tests {
             version: "1.0.0".to_string(),
             behavior_count: 2,
             valid: true,
+            validated_nfrs: None,
             dependencies: vec![],
             path: "test.spec".to_string(),
             nfr_categories: vec![],

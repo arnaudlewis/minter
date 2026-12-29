@@ -1,6 +1,7 @@
 use crate::model::*;
 use std::collections::HashSet;
 use std::fmt;
+use std::path::Path;
 
 #[derive(Debug, Clone)]
 pub struct SemanticError {
@@ -14,10 +15,31 @@ impl fmt::Display for SemanticError {
     }
 }
 
-/// Run all semantic validation rules on a parsed Spec.
-/// Returns Ok(()) if valid, Err with all violations if invalid.
+pub(crate) fn file_name_error(spec: &Spec, path: &Path) -> Option<SemanticError> {
+    let stem = path.file_stem()?.to_string_lossy();
+    (stem != spec.name).then(|| SemanticError {
+        rule: "spec-name-mismatch",
+        message: format!(
+            "'{stem}.spec' implies 'spec {stem}' but declares 'spec {}'. Expected '{}.spec'",
+            spec.name, spec.name
+        ),
+    })
+}
+
+pub(crate) fn validate_file(spec: &Spec, path: &Path) -> Result<(), Vec<SemanticError>> {
+    validate_at(spec, Some(path))
+}
+
+/// Validate a spec supplied without a filename.
 pub fn validate(spec: &Spec) -> Result<(), Vec<SemanticError>> {
+    validate_at(spec, None)
+}
+
+pub(crate) fn validate_at(spec: &Spec, path: Option<&Path>) -> Result<(), Vec<SemanticError>> {
     let mut errors = Vec::new();
+    if let Some(path) = path {
+        errors.extend(file_name_error(spec, path));
+    }
 
     check_kebab_case_name(spec, &mut errors);
     check_valid_semver(spec, &mut errors);

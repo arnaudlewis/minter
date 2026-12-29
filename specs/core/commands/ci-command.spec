@@ -1,4 +1,4 @@
-spec ci-command v1.1.0
+spec ci-command v1.2.0
 title "CI Command"
 
 description
@@ -8,8 +8,9 @@ description
   and test files. It compares the recomputed state against the lock and
   reports any divergence. Zero flags required — everything is derived
   from the config and lock. The command performs six checks: spec
-  integrity (hash match), NFR integrity (hash match), dependency
-  structure (edges match), test integrity (hash match), coverage
+  integrity (valid specs and matching hashes), NFR integrity (valid
+  NFRs and matching hashes), dependency structure (valid versions and
+  matching edges), test integrity (hashes and mappings), coverage
   (every behavior has at least one test), and orphan detection (every
   tag references a real spec and behavior). Exit 0 means all checks
   pass. Exit 1 means at least one check failed.
@@ -210,7 +211,40 @@ behavior detect-dependency-change [error_case]
     assert code == 1
 
 
+behavior reject-invalid-locked-project [error_case]
+  "Check dependency versions and NFR references even when all hashes and edges match"
+
+  given
+    minter.lock matches the files on disk
+    A spec requires a newer dependency version or references an unknown NFR constraint
+
+  when minter ci
+
+  then emits stderr
+    assert output identifies the invalid dependency or NFR reference
+
+  then emits process_exit
+    assert code == 1
+
+
 # Test integrity
+
+behavior detect-mapping-drift [error_case]
+  "Compare locked behavior mappings with the tags on disk"
+
+  given
+    minter.lock contains matching file hashes
+    The covers array for a test does not match the behaviors it references
+
+  when minter ci
+
+  then emits stderr
+    assert output identifies the test file and the mapping mismatch
+
+  then emits process_exit
+    assert code == 1
+
+
 
 behavior detect-test-hash-mismatch [error_case]
   "Fail when a test file hash differs from the lock"
@@ -278,6 +312,22 @@ behavior detect-uncovered-behavior [error_case]
   then emits stderr
     assert output contains "do-other"
     assert output contains "uncovered" or "no test coverage"
+
+  then emits process_exit
+    assert code == 1
+
+
+behavior ci-resolves-qualified-tags [edge_case]
+  "Use the same qualified behavior names and custom test types as coverage"
+
+  given
+    specs/a.spec and specs/b.spec both define handle-error
+    Only a/handle-error has a test tag
+
+  when minter ci
+
+  then emits stderr
+    assert output identifies b/handle-error as uncovered
 
   then emits process_exit
     assert code == 1
@@ -410,4 +460,4 @@ behavior ci-multi-test-dirs [happy_path]
 
 
 depends on config >= 1.0.0
-depends on lock-command >= 1.0.0
+depends on lock-command >= 1.1.0

@@ -623,11 +623,28 @@ behavior fail-thing [error_case]
     );
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_uses_the_case_stored_on_disk() {
+    let (dir, path) = temp_spec("Test-Spec", VALID_SPEC);
+    let lowercase = dir.path().join("test-spec.spec");
+    let input = if lowercase.exists() { lowercase } else { path };
+    for command in ["validate", "inspect"] {
+        minter()
+            .arg(command)
+            .arg(&input)
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("Test-Spec.spec"))
+            .stderr(predicate::str::contains("test-spec.spec"));
+    }
+}
+
 // @minter:e2e exit-1-when-any-file-invalid
 #[test]
 fn exit_1_when_any_file_invalid() {
     let invalid_spec = "\
-spec test-spec v1.0.0
+spec invalid v1.0.0
 title \"Test\"
 
 description
@@ -647,7 +664,7 @@ behavior fail-thing [error_case]
   then emits stderr
     assert output contains \"error\"
 ";
-    let (_dir, paths) = temp_specs(&[("valid", VALID_SPEC), ("invalid", invalid_spec)]);
+    let (_dir, paths) = temp_specs(&[("test-spec", VALID_SPEC), ("invalid", invalid_spec)]);
     minter()
         .arg("validate")
         .arg(&paths[0])
@@ -661,7 +678,7 @@ behavior fail-thing [error_case]
 #[test]
 fn validate_all_files_independently() {
     let invalid_spec = "\
-spec test-spec v1.0.0
+spec invalid v1.0.0
 title \"Test\"
 
 description
@@ -681,7 +698,7 @@ behavior fail-thing [error_case]
   then emits stderr
     assert output contains \"error\"
 ";
-    let (_dir, paths) = temp_specs(&[("invalid", invalid_spec), ("valid", VALID_SPEC)]);
+    let (_dir, paths) = temp_specs(&[("invalid", invalid_spec), ("test-spec", VALID_SPEC)]);
     let output = minter()
         .arg("validate")
         .arg(&paths[0])
@@ -728,7 +745,8 @@ behavior fail-thing [error_case]
   then emits stderr
     assert output contains \"error\"
 ";
-    let (_dir, dir_path) = temp_dir_with_specs(&[("valid", VALID_SPEC), ("invalid", invalid_spec)]);
+    let (_dir, dir_path) =
+        temp_dir_with_specs(&[("test-spec", VALID_SPEC), ("invalid", invalid_spec)]);
     let output = minter().arg("validate").arg(&dir_path).assert().failure();
 
     let stdout = String::from_utf8_lossy(&output.get_output().stdout);
@@ -1092,7 +1110,7 @@ behavior do-thing [happy_path]
 
 
 ";
-    let (_dir, path) = temp_spec("trailing-whitespace-ok", spec);
+    let (_dir, path) = temp_spec("test-spec", spec);
     minter().arg("validate").arg(&path).assert().success();
 }
 
