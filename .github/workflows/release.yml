@@ -132,6 +132,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy -- -D warnings
       - name: Run tests
+        shell: bash
         run: |
           cargo test --all-targets 2>&1 | tee /tmp/test-output.txt
           echo ""
