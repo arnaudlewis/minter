@@ -1,11 +1,29 @@
 # Changelog
 
 All notable changes to minter will be documented in this file.
+## [2.3.0] - 2026-12-29
+
+### Added
+
+- **validator:** Verify test mappings and dependencies in lock and CI (#20)
+
+### CI/CD
+
+- Fail checks and releases when cargo tests fail (#22)
+
+### Fixed
+
+- **cli:** Detect saves promptly in watch mode (#21)
+
 ## [2.2.0] - 2026-04-09
 
 ### Added
 
 - **config:** User-level config fallback (~/.minter/config.json) (#18)
+
+### Maintenance
+
+- Release v2.2.0
 
 ## [2.1.0] - 2026-04-04
 
