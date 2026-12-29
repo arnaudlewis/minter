@@ -1,4 +1,4 @@
-spec validate-command v2.2.0
+spec validate-command v2.3.0
 title "Validate Command"
 
 description
@@ -42,6 +42,24 @@ behavior validate-valid-spec [happy_path]
 
   then emits process_exit
     assert code == 0
+
+
+behavior reject-spec-name-mismatch [error_case]
+  "A .spec file must declare its filename without the .spec extension"
+
+  given
+    specs/user-auth.spec declares spec config v1.0.0
+    The declaration is otherwise valid
+
+  when minter validate specs/user-auth.spec
+
+  then emits stderr
+    assert output contains "user-auth.spec"
+    assert output contains "spec user-auth"
+    assert output contains "spec config"
+
+  then emits process_exit
+    assert code == 1
 
 
 behavior validate-multiple-files-all-valid [happy_path]

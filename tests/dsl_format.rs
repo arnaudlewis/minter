@@ -3,6 +3,11 @@ mod common;
 use common::{VALID_SPEC, minter, temp_spec};
 use predicates::prelude::*;
 
+fn assert_valid_spec(source: &str) {
+    let (_dir, path) = temp_spec("test-spec", source);
+    minter().arg("validate").arg(&path).assert().success();
+}
+
 // ═══════════════════════════════════════════════════════════════
 // Header parsing — happy paths (spec-grammar.spec)
 // ═══════════════════════════════════════════════════════════════
@@ -10,8 +15,7 @@ use predicates::prelude::*;
 // @minter:e2e parse-spec-declaration
 #[test]
 fn parse_spec_declaration() {
-    let (_dir, path) = temp_spec("my-feature", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-title
@@ -38,8 +42,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("title-test", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-description-block
@@ -68,8 +71,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("desc-test", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-motivation-block
@@ -98,8 +100,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("motiv-test", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -109,15 +110,13 @@ behavior do-thing [happy_path]
 // @minter:e2e parse-behavior-declaration
 #[test]
 fn parse_behavior_declaration() {
-    let (_dir, path) = temp_spec("behavior-test", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-category-happy-path
 #[test]
 fn parse_category_happy_path() {
-    let (_dir, path) = temp_spec("cat-happy", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-category-error-case
@@ -155,8 +154,7 @@ behavior fail-thing [error_case]
   then emits stderr
     assert output contains \"error\"
 ";
-    let (_dir, path) = temp_spec("cat-error", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-category-edge-case
@@ -194,8 +192,7 @@ behavior weird-thing [edge_case]
   then emits stdout
     assert output contains \"handled\"
 ";
-    let (_dir, path) = temp_spec("cat-edge", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -205,8 +202,7 @@ behavior weird-thing [edge_case]
 // @minter:e2e parse-given-prose
 #[test]
 fn parse_given_prose() {
-    let (_dir, path) = temp_spec("given-prose", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-given-alias-declaration
@@ -233,8 +229,7 @@ behavior with-alias [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("alias-decl", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-given-multiple-preconditions
@@ -262,8 +257,7 @@ behavior with-multi-given [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("multi-given", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -294,8 +288,7 @@ behavior with-action [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("when-action", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-when-inputs
@@ -324,8 +317,7 @@ behavior with-inputs [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("when-inputs", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-when-alias-reference
@@ -353,8 +345,7 @@ behavior with-alias-ref [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("when-alias-ref", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -386,15 +377,13 @@ behavior with-returns [happy_path]
     assert id is_present
     assert name == \"test\"
 ";
-    let (_dir, path) = temp_spec("then-returns", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-then-emits
 #[test]
 fn parse_then_emits() {
-    let (_dir, path) = temp_spec("then-emits", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-then-emits-process-exit
@@ -421,8 +410,7 @@ behavior with-exit [happy_path]
   then emits process_exit
     assert code == 0
 ";
-    let (_dir, path) = temp_spec("then-exit", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-then-side-effect
@@ -449,8 +437,7 @@ behavior with-side-effect [happy_path]
   then side_effect
     assert Note entity created with title == \"test\"
 ";
-    let (_dir, path) = temp_spec("then-side-effect", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-multiple-then-blocks
@@ -480,8 +467,7 @@ behavior with-multi-then [happy_path]
   then emits process_exit
     assert code == 0
 ";
-    let (_dir, path) = temp_spec("multi-then", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -512,8 +498,7 @@ behavior with-equals [happy_path]
   then returns result
     assert name == \"test\"
 ";
-    let (_dir, path) = temp_spec("assert-equals", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-assert-is-present
@@ -540,15 +525,13 @@ behavior with-is-present [happy_path]
   then returns result
     assert id is_present
 ";
-    let (_dir, path) = temp_spec("assert-is-present", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-assert-contains
 #[test]
 fn parse_assert_contains() {
-    let (_dir, path) = temp_spec("assert-contains", VALID_SPEC);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(VALID_SPEC);
 }
 
 // @minter:e2e parse-assert-in-range
@@ -575,8 +558,7 @@ behavior with-range [happy_path]
   then returns result
     assert count in_range 1..100
 ";
-    let (_dir, path) = temp_spec("assert-range", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-assert-matches-pattern
@@ -603,8 +585,7 @@ behavior with-pattern [happy_path]
   then returns result
     assert email matches_pattern \"^.+@.+$\"
 ";
-    let (_dir, path) = temp_spec("assert-pattern", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-assert-equals-ref
@@ -631,8 +612,7 @@ behavior with-ref-assert [happy_path]
   then returns result
     assert created_by == @the_user.id
 ";
-    let (_dir, path) = temp_spec("assert-ref", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-assert-greater-or-equal
@@ -659,8 +639,7 @@ behavior with-gte [happy_path]
   then returns result
     assert count >= 2
 ";
-    let (_dir, path) = temp_spec("assert-gte", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -693,8 +672,7 @@ behavior do-thing [happy_path]
 
 depends on user-auth >= 1.0.0
 ";
-    let (_dir, path) = temp_spec("with-dep", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-multiple-dependencies
@@ -724,8 +702,7 @@ behavior do-thing [happy_path]
 depends on user-auth >= 1.0.0
 depends on billing >= 2.0.0
 ";
-    let (_dir, path) = temp_spec("multi-deps", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -757,8 +734,7 @@ behavior do-thing [happy_path]
     assert assertions are captured
     assert all preconditions are captured in order
 ";
-    let (_dir, path) = temp_spec("prose-assert", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -804,8 +780,7 @@ behavior another-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("comments", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e ignore-blank-lines
@@ -837,8 +812,7 @@ behavior do-thing [happy_path]
     assert output contains \"done\"
 
 ";
-    let (_dir, path) = temp_spec("blank-lines", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1174,8 +1148,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("empty-desc", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-unicode-in-quoted-strings
@@ -1202,16 +1175,14 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("unicode-title", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-trailing-whitespace
 #[test]
 fn parse_trailing_whitespace() {
     let spec = "spec test-spec v1.0.0\ntitle \"Test\"\n\ndescription\n  This has trailing spaces   \n  And more trailing spaces  \n\nmotivation\n  Test.\n\nbehavior do-thing [happy_path]\n  \"Do it\"\n\n  given\n    Ready\n\n  when act\n\n  then emits stdout\n    assert output contains \"done\"\n";
-    let (_dir, path) = temp_spec("trailing-ws", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e accept-two-space-indentation
@@ -1238,8 +1209,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("two-space-indent", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1270,8 +1240,7 @@ behavior with-single-prop [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("alias-single", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-given-alias-zero-properties
@@ -1298,8 +1267,7 @@ behavior with-empty-alias [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("alias-zero", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1331,8 +1299,7 @@ behavior with-plain-then [happy_path]
     assert name == \"test\"
     assert count >= 1
 ";
-    let (_dir, path) = temp_spec("then-plain", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1541,8 +1508,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("nfr-spec-level", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e parse-behavior-level-nfr-section
@@ -1576,8 +1542,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("nfr-behavior-level", spec);
-    minter().arg("validate").arg(&path).assert().success();
+    assert_valid_spec(spec);
 }
 
 // @minter:e2e reject-zero-indent-in-block

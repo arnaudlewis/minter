@@ -23,6 +23,7 @@ nfr
   reliability#no-silent-data-loss
   operability#ci-friendly-output
   operability#deterministic-output
+  security#max-file-size
 
 # Lock generation — happy path
 
@@ -277,6 +278,22 @@ behavior preserve-lock-on-validation-error [error_case]
     assert code == 1
     assert minter.lock is unchanged
 
+
+behavior reject-oversized-test-file [error_case]
+  "Preserve the lock when a test file exceeds 10 MiB"
+
+  given
+    tests/a.rs contains // @minter:unit do-thing and is exactly 10485760 bytes
+    minter lock and minter ci succeed
+
+  when the file grows by one byte and minter lock and minter ci run again
+
+  then emits stderr
+    assert output identifies tests/a.rs and the maximum file size
+
+  then emits process_exit
+    assert both commands exit with code 1
+    assert minter.lock is unchanged
 
 
 behavior reject-invalid-specs [error_case]

@@ -132,7 +132,7 @@ fn scaffold_output_is_parseable() {
     let scaffold_content = String::from_utf8(output.stdout).expect("invalid utf8");
 
     // Write it to a temp file and validate it
-    let (_dir, path) = temp_spec("scaffolded", &scaffold_content);
+    let (_dir, path) = temp_spec("my-feature", &scaffold_content);
 
     minter().arg("validate").arg(&path).assert().success();
 }

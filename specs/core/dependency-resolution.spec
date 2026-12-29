@@ -1,4 +1,4 @@
-spec dependency-resolution v2.1.0
+spec dependency-resolution v2.2.0
 title "Dependency Resolution"
 
 description
@@ -165,6 +165,24 @@ behavior reject-missing-dependency [error_case]
     assert output contains "create-note"
     assert output contains "user-auth"
     assert output contains "not found"
+
+  then emits process_exit
+    assert code == 1
+
+
+behavior reject-mismatched-dependency-name [error_case]
+  "A matching filename cannot satisfy a dependency on a different declared spec"
+
+  given
+    specs/consumer.spec depends on user-auth >= 1.0.0
+    specs/user-auth.spec declares spec config v1.0.0
+
+  when minter validate --deep specs/consumer.spec
+
+  then emits stderr
+    assert output contains "user-auth.spec"
+    assert output contains "spec user-auth"
+    assert output contains "spec config"
 
   then emits process_exit
     assert code == 1

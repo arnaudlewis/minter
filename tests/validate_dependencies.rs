@@ -80,6 +80,31 @@ fn validate_spec_then_resolve_deps() {
         .stdout(predicate::str::contains("provider"));
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+// @minter:e2e dependency-resolution/reject-mismatched-dependency-name
+#[test]
+fn mismatched_name_fails_direct_and_deep_validation() {
+    let (dir, _) = temp_specs(&[
+        ("consumer", &consumer_spec("user-auth", "1.0.0")),
+        ("user-auth", &provider_spec("config", "1.0.0")),
+    ]);
+    for args in [
+        &["user-auth.spec"][..],
+        &["--deep", "consumer.spec"],
+        &["."],
+    ] {
+        minter()
+            .current_dir(dir.path())
+            .arg("validate")
+            .args(args)
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("user-auth.spec"))
+            .stderr(predicate::str::contains("spec user-auth"))
+            .stderr(predicate::str::contains("spec config"));
+    }
+}
+
 // @minter:e2e resolve-by-name-in-tree
 #[test]
 fn resolve_by_name_in_tree() {
@@ -579,7 +604,7 @@ behavior do-thing [happy_path]
   then emits stdout
     assert output contains \"done\"
 ";
-    let (_dir, path) = temp_spec("no-deps", spec);
+    let (_dir, path) = temp_spec("test-spec", spec);
     minter()
         .arg("validate")
         .arg("--deep")

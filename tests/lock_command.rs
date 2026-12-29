@@ -727,7 +727,7 @@ fn lock_multiple_specs() {
     fs::create_dir(&sub_dir).unwrap();
     fs::write(
         sub_dir.join("b.spec"),
-        &spec_three_behaviors("a", "1.0.0", "do-thing", "do-other", "do-more"),
+        &spec_three_behaviors("b", "1.0.0", "do-thing", "do-other", "do-more"),
     )
     .unwrap();
 
@@ -1219,5 +1219,40 @@ fn unreadable_test_cannot_silently_disappear_from_lock() {
             .code(1)
             .stderr(predicate::str::contains("a.rs"));
         assert_eq!(fs::read(root.join("minter.lock")).unwrap(), original);
+    }
+}
+
+// @minter:e2e lock-command/reject-oversized-test-file
+#[test]
+fn test_file_size_limit_is_inclusive_and_preserves_lock() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("specs")).unwrap();
+    fs::create_dir(root.join("tests")).unwrap();
+    fs::write(root.join("specs/a.spec"), spec_no_nfr("a")).unwrap();
+    fs::write(root.join("tests/fixture.bin"), [0xff, 0xfe]).unwrap();
+    let test = root.join("tests/a.rs");
+    let mut source = b"// @minter:unit do-thing\n".to_vec();
+    source.resize(10 * 1024 * 1024, b' ');
+    fs::write(&test, &source).unwrap();
+    for command in ["lock", "ci"] {
+        minter().arg(command).current_dir(root).assert().success();
+    }
+
+    let lock = root.join("minter.lock");
+    let original = fs::read(&lock).unwrap();
+    source.push(b' ');
+    fs::write(&test, source).unwrap();
+    for command in ["lock", "ci"] {
+        minter()
+            .arg(command)
+            .current_dir(root)
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("a.rs"))
+            .stderr(predicate::str::contains(
+                "exceeds maximum file size of 10MB",
+            ));
+        assert_eq!(fs::read(&lock).unwrap(), original);
     }
 }

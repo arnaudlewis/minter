@@ -596,6 +596,24 @@ fn validate_file_pass() {
     assert!(data["results"][0]["errors"].as_array().unwrap().is_empty());
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_fails_mcp_file_and_directory_validation() {
+    let dir = TempDir::new().unwrap();
+    let mut client = McpClient::in_dir(dir.path());
+    let file = write_spec(&dir, "renamed", VALID_SPEC);
+    for path in [file.as_path(), dir.path()] {
+        let result = client.call_tool("validate", json!({ "path": path }));
+        let data = json_content(&result);
+        assert_eq!(data["results"][0]["status"], "fail");
+        let errors = data["results"][0]["errors"].to_string();
+        assert!(errors.contains("spec renamed") && errors.contains("spec test-spec"));
+    }
+    assert!(is_error(
+        &client.call_tool("inspect", json!({ "path": file }))
+    ));
+}
+
 // @minter:e2e validate-command/reject-partial-validation
 #[test]
 fn deep_cache_rechecks_shallow_mcp_success() {
@@ -728,7 +746,7 @@ fn validate_nonexistent_path() {
 fn validate_mixed_results() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "valid-spec", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(&dir, "broken", BROKEN_SPEC);
 
     let result = client.call_tool("validate", json!({ "path": dir.path().to_str().unwrap() }));
@@ -798,7 +816,7 @@ fn validate_nfr_result_fields() {
 fn validate_summary_fields() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "valid-spec", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(&dir, "broken", BROKEN_SPEC);
     write_nfr(&dir, "performance", VALID_NFR);
 
@@ -2332,7 +2350,7 @@ fn graph_nonexistent_directory() {
 fn list_specs_returns_all_specs() {
     let mut client = McpClient::new();
     let dir = TempDir::new().unwrap();
-    write_spec(&dir, "alpha", VALID_SPEC);
+    write_spec(&dir, "test-spec", VALID_SPEC);
     write_spec(
         &dir,
         "beta",

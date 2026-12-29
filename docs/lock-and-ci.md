@@ -28,6 +28,14 @@ The CLI and dashboard validate specs, dependency versions, NFRs, references and 
 
 A lock can record a project with no tests. CI still requires a test tag for every behavior. A tag links a test to a behavior. Run the test suite separately to verify that the tests pass.
 
+### Upgrading from 2.2.0
+
+In 2.2.0, `lock`, `ci` and the dashboard could accept a dependency by its declared name even when `validate --deep` could not find the file. Minter now requires the filename and declaration to agree. For example, `depends on user-auth >= 1.0.0` requires `user-auth.spec` to declare `spec user-auth`.
+
+Run `minter validate specs/` before updating the lock. Rename a mismatched file to match its declaration. If you keep the filename, update the declaration, dependent specs and qualified test tags instead. Review the changes, run `minter lock` and verify the result with `minter ci`.
+
+Both commands reject files over 10 MiB (10,485,760 bytes) in the test directories before reading their contents. Move large fixtures outside those directories. A failed check leaves the previous lock intact.
+
 ### Commit the lock file
 
 Commit `minter.lock` alongside your specs. This lets CI verify integrity against the exact state you committed.

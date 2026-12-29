@@ -5,7 +5,7 @@ use std::path::Path;
 use super::coverage::{
     TagError, ValidTag, build_behavior_index, build_nfr_index, scan_tagged_files, validate_tags,
 };
-use super::validate_core::{validate_nfr, validate_spec};
+use super::validate_core::{validate_nfr, validate_spec_file};
 use crate::core::config::ProjectConfig;
 use crate::core::graph::cache::content_hash;
 use crate::core::lock_types::{LockBenchmarkFile, LockFile, LockNfr, LockSpec, LockTestFile};
@@ -143,7 +143,7 @@ pub(crate) fn inspect_project(
                 continue;
             }
         };
-        let result = validate_spec(&source, None, Some(&siblings), Some(&nfrs));
+        let result = validate_spec_file(&source, &path, Some(&siblings), Some(&nfrs));
         project
             .spec_errors
             .extend(result.parse_errors.iter().map(|e| format!("{rel}: {e}")));

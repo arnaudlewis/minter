@@ -53,7 +53,7 @@ behavior edge [edge_case]
   then returns result
     assert status == \"ok\"
 ";
-    let (_dir, path) = temp_spec("multi", spec);
+    let (_dir, path) = temp_spec("my-feature", spec);
     minter()
         .arg("inspect")
         .arg(&path)
@@ -152,7 +152,7 @@ behavior edge1 [edge_case]
   then returns r
     assert x == \"7\"
 ";
-    let (_dir, path) = temp_spec("categories", spec);
+    let (_dir, path) = temp_spec("category-test", spec);
     let output = minter()
         .arg("inspect")
         .arg(&path)
@@ -195,7 +195,7 @@ behavior do-thing [happy_path]
 depends on user-auth >= 1.0.0
 depends on billing >= 2.0.0
 ";
-    let (_dir, path) = temp_spec("deps", spec);
+    let (_dir, path) = temp_spec("dep-test", spec);
     minter()
         .arg("inspect")
         .arg(&path)
@@ -233,7 +233,7 @@ behavior do-thing [happy_path]
     assert body contains \"hello\"
     assert field is_present
 ";
-    let (_dir, path) = temp_spec("assertions", spec);
+    let (_dir, path) = temp_spec("assert-test", spec);
     minter()
         .arg("inspect")
         .arg(&path)
@@ -247,6 +247,19 @@ behavior do-thing [happy_path]
 // ═══════════════════════════════════════════════════════════════
 // Error cases (inspect-command.spec)
 // ═══════════════════════════════════════════════════════════════
+
+// @minter:e2e inspect-command/inspect-invalid-spec
+#[test]
+fn mismatched_name_fails_inspection() {
+    let (_dir, path) = temp_spec("renamed", common::VALID_SPEC);
+    minter()
+        .arg("inspect")
+        .arg(path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("spec renamed"))
+        .stderr(predicate::str::contains("spec test-spec"));
+}
 
 // @minter:e2e inspect-invalid-spec
 #[test]
@@ -295,7 +308,7 @@ behavior do-thing [happy_path]
   then returns result
     assert status == \"ok\"
 ";
-    let (_dir, path) = temp_spec("nodeps", spec);
+    let (_dir, path) = temp_spec("no-deps", spec);
     minter()
         .arg("inspect")
         .arg(&path)

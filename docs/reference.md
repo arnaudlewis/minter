@@ -88,6 +88,8 @@ Example:
 spec user-registration v1.0.0
 ```
 
+Save this declaration in `user-registration.spec`. The name must match the filename exactly, including case. Inline MCP input has no filename to check.
+
 ### Title
 
 ```
@@ -638,6 +640,7 @@ These rules are checked after successful parsing of a `.spec` file:
 | Rule ID | Description |
 |---------|-------------|
 | `kebab-case-name` | Spec name must be valid kebab-case: lowercase ASCII alphanumeric + hyphens, no leading/trailing/double hyphens. |
+| `spec-name-mismatch` | The declared spec name must match the filename without `.spec`. |
 | `valid-semver` | Version must be valid semver (e.g., `1.0.0`). The `v` prefix is stripped before validation. |
 | `unique-behavior-names` | No two behaviors in the same spec may share a name. |
 | `at-least-one-happy-path` | The spec must contain at least one behavior with category `happy_path`. |

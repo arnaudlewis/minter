@@ -376,10 +376,11 @@ pub(super) fn scan_tagged_files(
                 continue;
             }
 
-            // Try to read as text
-            let content = match std::fs::read_to_string(path) {
+            let content = match io::read_file_safe(path) {
                 Ok(s) => s,
-                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
+                Err(io::ReadError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
+                    continue;
+                }
                 Err(e) => {
                     on_error(format!("cannot read {}: {e}", path.display()));
                     continue;

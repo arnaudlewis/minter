@@ -202,7 +202,26 @@ fn duplicate_constraint_is_visible_on_the_nfr_card() {
 
 // @minter:integration web-command/spec-card-shows-dep-errors
 #[test]
-fn dependency_resolution_matches_spec_filenames() {
+fn mismatched_name_cannot_hide_errors_on_another_card() {
+    let dir = project("// @minter:unit auth/do-thing");
+    let specs = dir.path().join("specs");
+    fs::copy(specs.join("auth.spec"), specs.join("a.spec")).unwrap();
+    let auth = specs.join("auth.spec");
+    fs::write(
+        &auth,
+        common::valid_spec("auth", "1.0.0", Some(("users", "1.0.0"))),
+    )
+    .unwrap();
+    let state = UiState::load(dir.path());
+    assert!(
+        matches!(state.run_action(Action::DeepValidate, Some(&auth)),
+        ActionResult::DeepValidate { has_errors: true, output } if output.contains("users"))
+    );
+}
+
+// @minter:integration web-command/spec-card-shows-dep-errors
+#[test]
+fn mismatched_name_leaves_dependency_unresolved() {
     let dir = project("// @minter:unit auth/do-thing");
     let specs = dir.path().join("specs");
     fs::write(
@@ -216,6 +235,11 @@ fn dependency_resolution_matches_spec_filenames() {
     )
     .unwrap();
     let state = UiState::load(dir.path());
+    assert!(
+        json!(state)["specs"][1]["validation_status"]["Invalid"]
+            .to_string()
+            .contains("spec renamed")
+    );
     assert!(
         json!(state)["specs"][0]["dep_errors"]
             .to_string()

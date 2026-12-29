@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::core::deps::{self, ResolutionContext, ResolvedDep};
 use crate::core::parser;
@@ -39,6 +39,25 @@ pub fn validate_spec(
     siblings: Option<&HashMap<String, PathBuf>>,
     nfr_specs: Option<&HashMap<String, NfrSpec>>,
 ) -> SpecValidation {
+    validate_spec_with(source, spec_name_for_stack, siblings, nfr_specs, None)
+}
+
+pub(crate) fn validate_spec_file(
+    source: &str,
+    path: &Path,
+    siblings: Option<&HashMap<String, PathBuf>>,
+    nfr_specs: Option<&HashMap<String, NfrSpec>>,
+) -> SpecValidation {
+    validate_spec_with(source, None, siblings, nfr_specs, Some(path))
+}
+
+fn validate_spec_with(
+    source: &str,
+    spec_name_for_stack: Option<&str>,
+    siblings: Option<&HashMap<String, PathBuf>>,
+    nfr_specs: Option<&HashMap<String, NfrSpec>>,
+    path: Option<&Path>,
+) -> SpecValidation {
     let spec = match parser::parse(source) {
         Ok(s) => s,
         Err(errors) => {
@@ -54,7 +73,7 @@ pub fn validate_spec(
         }
     };
 
-    let semantic_errors = match semantic::validate(&spec) {
+    let semantic_errors = match semantic::validate_at(&spec, path) {
         Ok(()) => vec![],
         Err(errors) => errors,
     };

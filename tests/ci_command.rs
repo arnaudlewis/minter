@@ -1171,6 +1171,40 @@ fn ci_rechecks_nfr_references_in_existing_locks() {
         .stderr(predicate::str::contains("api-latency"));
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_fails_lock_and_ci_without_replacing_lock() {
+    let spec = spec_one_behavior("user-auth", "1.0.0", "do-thing");
+    let dir = setup_project(
+        &[("user-auth.spec", &spec)],
+        &[],
+        &[("auth.rs", "// @minter:unit do-thing\n")],
+        "",
+    );
+    minter()
+        .current_dir(dir.path())
+        .arg("lock")
+        .assert()
+        .success();
+    let lock = dir.path().join("minter.lock");
+    let original = fs::read(&lock).unwrap();
+    fs::write(
+        dir.path().join("specs/user-auth.spec"),
+        spec.replace("spec user-auth", "spec config"),
+    )
+    .unwrap();
+    for command in ["lock", "ci"] {
+        minter()
+            .current_dir(dir.path())
+            .arg(command)
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains("spec user-auth"))
+            .stderr(predicate::str::contains("spec config"));
+        assert_eq!(fs::read(&lock).unwrap(), original);
+    }
+}
+
 // @minter:e2e ci-command/ci-resolves-qualified-tags
 #[test]
 fn ci_keeps_same_named_behaviors_separate() {

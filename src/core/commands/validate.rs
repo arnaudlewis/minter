@@ -41,9 +41,12 @@ pub fn run_validate(files: &[std::path::PathBuf], check_deep: bool) -> i32 {
                 graph_state = Some(GraphState::load_or_build());
             }
 
-            let tree_root = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let tree_root = file
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
             let nfr_discovery = if check_deep {
-                Some(discover_and_parse_nfrs(&tree_root))
+                Some(discover_and_parse_nfrs(tree_root))
             } else {
                 None
             };
@@ -54,7 +57,7 @@ pub fn run_validate(files: &[std::path::PathBuf], check_deep: bool) -> i32 {
                 graph_state: graph_state.as_mut(),
                 nfr_specs: nfr_discovery.as_ref().map(|d| &d.specs),
             };
-            if !validate_one(file, &tree_root, &mut ctx) {
+            if !validate_one(&io::spec_path_on_disk(file), tree_root, &mut ctx) {
                 any_failed = true;
             }
 
@@ -184,7 +187,7 @@ fn validate_one(path: &Path, spec_tree_root: &Path, ctx: &mut ValidationContext)
         Err(_) => return false,
     };
 
-    if let Err(errors) = semantic::validate(&spec) {
+    if let Err(errors) = semantic::validate_file(&spec, path) {
         display::print_failure(&spec);
         let filename = path.display();
         for e in &errors {

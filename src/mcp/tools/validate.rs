@@ -439,7 +439,8 @@ pub(super) fn validate_file(
         (None, None)
     };
 
-    let v = validate_core::validate_spec(&source, None, siblings.as_ref(), nfr_specs_map.as_ref());
+    let v =
+        validate_core::validate_spec_file(&source, path, siblings.as_ref(), nfr_specs_map.as_ref());
 
     if !deep {
         // Shallow mode: compute changes for this single spec if it passed
@@ -602,8 +603,12 @@ pub(super) fn validate_directory(dir: &Path, path_str: &str) -> Result<CallToolR
                 }
             };
             let siblings = discover::discover_specs(dir, Some(file_path));
-            let v =
-                validate_core::validate_spec(&source, None, Some(&siblings), Some(&nfr_specs_map));
+            let v = validate_core::validate_spec_file(
+                &source,
+                file_path,
+                Some(&siblings),
+                Some(&nfr_specs_map),
+            );
 
             if let Some(spec) = &v.spec {
                 if v.semantic_errors.is_empty() {

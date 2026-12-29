@@ -98,14 +98,14 @@ fn show_version() {
 // @minter:e2e route-validate-file
 #[test]
 fn validate_command_routing() {
-    let (_dir, path) = temp_spec("valid", VALID_SPEC);
+    let (_dir, path) = temp_spec("test-spec", VALID_SPEC);
     minter().arg("validate").arg(&path).assert().success();
 }
 
 // @minter:e2e route-validate-file-deep
 #[test]
 fn validate_deep_flag_routing() {
-    let (_dir, path) = temp_spec("valid", VALID_SPEC);
+    let (_dir, path) = temp_spec("test-spec", VALID_SPEC);
     minter()
         .arg("validate")
         .arg("--deep")
@@ -198,7 +198,7 @@ fn reject_unknown_flag() {
 // @minter:e2e handle-mixed-valid-invalid-files
 #[test]
 fn handle_mixed_valid_invalid_files() {
-    let (_dir, path) = temp_spec("valid", VALID_SPEC);
+    let (_dir, path) = temp_spec("test-spec", VALID_SPEC);
     minter()
         .arg("validate")
         .arg(&path)
@@ -215,7 +215,7 @@ fn handle_mixed_valid_invalid_files() {
 // @minter:e2e route-validate-folder
 #[test]
 fn route_validate_folder() {
-    let (_dir, dir_path) = temp_dir_with_specs(&[("route-val", VALID_SPEC)]);
+    let (_dir, dir_path) = temp_dir_with_specs(&[("test-spec", VALID_SPEC)]);
     minter()
         .arg("validate")
         .arg(&dir_path)
@@ -433,7 +433,7 @@ behavior do-b [happy_path]
 // @minter:e2e accept-deep-on-folder-as-noop
 #[test]
 fn accept_deep_on_folder_as_noop() {
-    let (_dir, dir_path) = temp_dir_with_specs(&[("deep-noop", VALID_SPEC)]);
+    let (_dir, dir_path) = temp_dir_with_specs(&[("test-spec", VALID_SPEC)]);
     minter()
         .arg("validate")
         .arg("--deep")
@@ -442,10 +442,35 @@ fn accept_deep_on_folder_as_noop() {
         .success();
 }
 
+// @minter:e2e validate-command/reject-spec-name-mismatch
+#[test]
+fn mismatched_name_is_reported_on_each_watch_start() {
+    let (dir, _) = temp_spec("renamed", VALID_SPEC);
+    for _ in 0..2 {
+        let mut child = Command::new(minter_bin())
+            .current_dir(dir.path())
+            .args(["watch", "."])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let rx = spawn_line_reader(child.stdout.take().unwrap());
+        let ready = wait_for_line(&rx, |l| l.contains("watching"), Duration::from_secs(10));
+        let _ = child.kill();
+        let output = child.wait_with_output().unwrap();
+        assert!(ready.is_some());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("spec renamed"));
+        assert_eq!(
+            common::read_graph_json(dir.path())["specs"]["renamed"]["valid"],
+            false
+        );
+    }
+}
+
 // @minter:e2e route-watch-folder
 #[test]
 fn route_watch_folder() {
-    let (_dir, dir_path) = temp_dir_with_specs(&[("watch-route", VALID_SPEC)]);
+    let (_dir, dir_path) = temp_dir_with_specs(&[("test-spec", VALID_SPEC)]);
 
     let mut child = Command::new(minter_bin())
         .arg("watch")
@@ -527,7 +552,7 @@ behavior do-thing [happy_path]
 // @minter:e2e route-watch-file
 #[test]
 fn route_watch_file() {
-    let (_dir, path) = temp_spec("watch-file-route", VALID_SPEC);
+    let (_dir, path) = temp_spec("test-spec", VALID_SPEC);
 
     let mut child = Command::new(minter_bin())
         .arg("watch")
@@ -800,7 +825,7 @@ fn route_lock() {
 
     let spec_dir = dir.path().join("specs");
     std::fs::create_dir(&spec_dir).unwrap();
-    std::fs::write(spec_dir.join("a.spec"), VALID_SPEC).unwrap();
+    std::fs::write(spec_dir.join("test-spec.spec"), VALID_SPEC).unwrap();
 
     let test_dir = dir.path().join("tests");
     std::fs::create_dir(&test_dir).unwrap();
@@ -821,7 +846,7 @@ fn route_ci() {
 
     let spec_dir = dir.path().join("specs");
     std::fs::create_dir(&spec_dir).unwrap();
-    std::fs::write(spec_dir.join("a.spec"), VALID_SPEC).unwrap();
+    std::fs::write(spec_dir.join("test-spec.spec"), VALID_SPEC).unwrap();
 
     let test_dir = dir.path().join("tests");
     std::fs::create_dir(&test_dir).unwrap();

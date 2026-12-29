@@ -196,7 +196,7 @@
             "show-help",
             "show-version"
           ],
-          "hash": "93ea72a2694f6303b9000a8b8c3dbcfed42b491c35cf85ecffebea45b13dbd75"
+          "hash": "9e9c83677436dd1c5787b3ba6ae56722cfe562d1e834732bfc41beef92965951"
         }
       }
     },
@@ -266,7 +266,7 @@
             "report-all-failures",
             "report-check-summary"
           ],
-          "hash": "686360ba3256348d964d2a86e27bdd1f3a1c6de9a6d6ff5611eb34242eed5f81"
+          "hash": "b3ebcc3a15004429163579796f4691ce5b09496488d3eb252dd87c45dfea0b13"
         }
       }
     },
@@ -550,7 +550,7 @@
             "inspect-no-dependencies",
             "inspect-nonexistent-file"
           ],
-          "hash": "ffff37438100d15800be1b5a5d126252673d91b142a42284b9680cfb504db562"
+          "hash": "a7e322ca726052a3a1c026f727f674348ea25b4f3750a1e8182680317ab533bc"
         }
       }
     },
@@ -572,6 +572,7 @@
         "lock-test-covers-multiple-specs",
         "lock-resolved-tags",
         "preserve-lock-on-validation-error",
+        "reject-oversized-test-file",
         "reject-invalid-specs",
         "reject-tag-errors",
         "reject-no-specs-found",
@@ -585,11 +586,12 @@
         "specs/core/commands/coverage-command.spec",
         "specs/core/commands/graph-command.spec"
       ],
-      "hash": "d10f9990d99cec05e4c97bc424e367e5f0c9ca72277d3b5afdbd93ac94b12313",
+      "hash": "82492f48b2f050ed59279497627ed8255e137b1cf6329d445a7fb90ab061b5d2",
       "nfrs": [
         "operability#ci-friendly-output",
         "operability#deterministic-output",
-        "reliability#no-silent-data-loss"
+        "reliability#no-silent-data-loss",
+        "security#max-file-size"
       ],
       "test_files": {
         "tests/ci_command.rs": {
@@ -597,7 +599,7 @@
             "lock-resolved-tags",
             "preserve-lock-on-validation-error"
           ],
-          "hash": "686360ba3256348d964d2a86e27bdd1f3a1c6de9a6d6ff5611eb34242eed5f81"
+          "hash": "b3ebcc3a15004429163579796f4691ce5b09496488d3eb252dd87c45dfea0b13"
         },
         "tests/lock_command.rs": {
           "covers": [
@@ -622,9 +624,10 @@
             "preserve-lock-on-validation-error",
             "reject-invalid-specs",
             "reject-no-specs-found",
+            "reject-oversized-test-file",
             "reject-tag-errors"
           ],
-          "hash": "b68cf8ec17855807c912adecdad0f0556efd33b2d0b8e05f9b6e1949fa84eeb0"
+          "hash": "40aeeb087148b980950e17f479b6e69896af0ac6c6cc44943abb413c5fa9b5a8"
         }
       }
     },
@@ -642,7 +645,7 @@
       "dependencies": [
         "specs/grammar/nfr-grammar.spec"
       ],
-      "hash": "3e731886eb418fe8a57d6c4938949b48ee5b9db560512222fcca6ead63776ebc",
+      "hash": "963eee09674039ddfc0831fdc291fb9f0540877ad0c9f342da769c38247fec36",
       "nfrs": [
         "operability#ci-friendly-output"
       ],
@@ -658,13 +661,14 @@
             "scaffold-output-is-parseable",
             "scaffold-spec"
           ],
-          "hash": "41762967fdcb649ed947d25cd1f46d8016c48f52475e06848a2d33a720e675e8"
+          "hash": "b9ff1f14a86a17c51658f73a6ebd829a68f7e9486477258e889c83247fa36e14"
         }
       }
     },
     "specs/core/commands/validate-command.spec": {
       "behaviors": [
         "validate-valid-spec",
+        "reject-spec-name-mismatch",
         "validate-multiple-files-all-valid",
         "validate-single-file-is-isolated",
         "validate-deep-single-file",
@@ -704,7 +708,7 @@
         "specs/grammar/nfr-grammar.spec",
         "specs/nfr/nfr-cross-reference.spec"
       ],
-      "hash": "fccf0246794edd376af013ce145745468c5c9f28d2b07cfef5435317120538eb",
+      "hash": "e6435cb4f50131205cb0719a001879f3e27c3f190124d13f79f9941d91a31d24",
       "nfrs": [
         "operability#ci-friendly-output",
         "performance#cache-skip-unchanged",
@@ -717,6 +721,18 @@
         "reliability#no-silent-data-loss"
       ],
       "test_files": {
+        "tests/ci_command.rs": {
+          "covers": [
+            "reject-spec-name-mismatch"
+          ],
+          "hash": "b3ebcc3a15004429163579796f4691ce5b09496488d3eb252dd87c45dfea0b13"
+        },
+        "tests/cli.rs": {
+          "covers": [
+            "reject-spec-name-mismatch"
+          ],
+          "hash": "9e9c83677436dd1c5787b3ba6ae56722cfe562d1e834732bfc41beef92965951"
+        },
         "tests/graph_cache.rs": {
           "covers": [
             "reject-broken-cross-reference",
@@ -728,9 +744,16 @@
         },
         "tests/mcp_server.rs": {
           "covers": [
-            "reject-partial-validation"
+            "reject-partial-validation",
+            "reject-spec-name-mismatch"
           ],
-          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
+          "hash": "23993ade14e4677f3c8a13ebbd164277583bbc0492b5595d1f55db8fd3b95ec4"
+        },
+        "tests/validate_dependencies.rs": {
+          "covers": [
+            "reject-spec-name-mismatch"
+          ],
+          "hash": "b3e1ea43378f1bfcb046b94dd3279ed78b83d043a1ac4befabb87f1b888c02ab"
         },
         "tests/validate_spec.rs": {
           "covers": [
@@ -749,6 +772,7 @@
             "reject-nonexistent-directory",
             "reject-nonexistent-file",
             "reject-oversized-file",
+            "reject-spec-name-mismatch",
             "reject-unreadable-file",
             "reject-unresolved-alias",
             "report-all-errors",
@@ -765,7 +789,7 @@
             "validate-valid-nfr",
             "validate-valid-spec"
           ],
-          "hash": "f6971d61c38dc88e50f539cbe675e1c5abcd3d06aaca98a6b29c7696026a879a"
+          "hash": "18f280ceeca60ddf70b089ef26c1b92b30f5083172607eeaa9c0feddd639a70e"
         }
       }
     },
@@ -895,7 +919,7 @@
             "spec-card-checks-nfr-references",
             "spec-card-shows-dep-errors"
           ],
-          "hash": "f504b74c435c6c87c23ec62ba00c9a3ce8f734053c0272e4ce267d363daba663"
+          "hash": "1d16c1208cab759b1d39fc6d486dda3bb331b8d70b4aa5ea87ce3737e004ccba"
         },
         "web/tests/web-command.coverage.ts": {
           "covers": [
@@ -992,6 +1016,7 @@
         "version-constraint-exact-match",
         "version-constraint-patch-higher",
         "reject-missing-dependency",
+        "reject-mismatched-dependency-name",
         "reject-incompatible-version",
         "reject-version-below-constraint",
         "reject-cyclic-dependencies",
@@ -1018,7 +1043,7 @@
       "dependencies": [
         "specs/core/commands/validate-command.spec"
       ],
-      "hash": "fd5dee2af3004053bf531a61e831a4617c69e026e4b3f15c5e9d0c8f81399d30",
+      "hash": "6823a0b7a9d83b96d3ae57a67863e827de0d41a8b442e3a85fe9f77df7db4dfd",
       "nfrs": [
         "operability#graph-location-predictability",
         "performance#cache-skip-unchanged",
@@ -1060,6 +1085,7 @@
             "reject-duplicate-spec-names",
             "reject-incompatible-version",
             "reject-invalid-dependency-spec",
+            "reject-mismatched-dependency-name",
             "reject-missing-dependency",
             "reject-transitive-cycle",
             "reject-version-below-constraint",
@@ -1073,13 +1099,13 @@
             "version-constraint-patch-higher",
             "version-constraint-satisfied"
           ],
-          "hash": "67d12712e78a7f9315fe8900fda7705261bbe6dada9ae5c49347ca41485cd9ac"
+          "hash": "b3e1ea43378f1bfcb046b94dd3279ed78b83d043a1ac4befabb87f1b888c02ab"
         },
         "tests/validate_spec.rs": {
           "covers": [
             "reject-excessive-depth"
           ],
-          "hash": "f6971d61c38dc88e50f539cbe675e1c5abcd3d06aaca98a6b29c7696026a879a"
+          "hash": "18f280ceeca60ddf70b089ef26c1b92b30f5083172607eeaa9c0feddd639a70e"
         }
       }
     },
@@ -1316,13 +1342,13 @@
             "reject-wrong-section-order",
             "reject-zero-indent-in-block"
           ],
-          "hash": "61d787e36479d9d619313f1a6a2df8d9153e82df4808c417903616f36d725f3d"
+          "hash": "dc74888a7d4585f9837b968b933a4623923a6e8025dcfedf3335b8ca3a6afbd2"
         },
         "tests/validate_spec.rs": {
           "covers": [
             "reject-trailing-content"
           ],
-          "hash": "f6971d61c38dc88e50f539cbe675e1c5abcd3d06aaca98a6b29c7696026a879a"
+          "hash": "18f280ceeca60ddf70b089ef26c1b92b30f5083172607eeaa9c0feddd639a70e"
         }
       }
     },
@@ -1397,7 +1423,7 @@
             "next-steps-include-tool-references",
             "tool-descriptions-guide-workflow"
           ],
-          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
+          "hash": "23993ade14e4677f3c8a13ebbd164277583bbc0492b5595d1f55db8fd3b95ec4"
         }
       }
     },
@@ -1456,7 +1482,7 @@
             "validate-pass-result-fields",
             "validate-summary-fields"
           ],
-          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
+          "hash": "23993ade14e4677f3c8a13ebbd164277583bbc0492b5595d1f55db8fd3b95ec4"
         }
       }
     },
@@ -1592,7 +1618,7 @@
             "validate-reject-unreadable-file",
             "validate-require-path-or-content"
           ],
-          "hash": "3e5af45d9512137ba1634f2c9577758af0e28f1b85564d83f650cd4571f94320"
+          "hash": "23993ade14e4677f3c8a13ebbd164277583bbc0492b5595d1f55db8fd3b95ec4"
         }
       }
     },

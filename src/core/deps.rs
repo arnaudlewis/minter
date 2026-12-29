@@ -68,6 +68,10 @@ pub fn resolve_and_collect(deps: &[Dependency], ctx: &mut ResolutionContext, dep
             }
         };
 
+        if let Some(error) = semantic::file_name_error(&dep_spec, &spec_path) {
+            ctx.errors.push(format!("{}: {error}", spec_path.display()));
+            continue;
+        }
         let valid = semantic::validate(&dep_spec).is_ok();
         if !valid {
             ctx.errors.push(format!(

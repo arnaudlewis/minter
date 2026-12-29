@@ -1,4 +1,4 @@
-spec scaffold-command v1.2.0
+spec scaffold-command v1.2.1
 title "Scaffold Command"
 
 description
@@ -132,9 +132,9 @@ behavior scaffold-output-is-parseable [edge_case]
   "The generated scaffold passes validation when saved to a file"
 
   given
-    The scaffold spec output is written to a file named scaffolded.spec
+    The scaffold spec output declares my-feature and is saved as my-feature.spec
 
-  when minter validate scaffolded.spec
+  when minter validate my-feature.spec
 
   then emits process_exit
     assert code == 0

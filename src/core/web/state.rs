@@ -55,9 +55,9 @@ pub enum ValidationStatus {
 }
 
 impl ValidationStatus {
-    fn for_spec(spec: &Spec, nfrs: &HashMap<String, NfrSpec>) -> Self {
+    fn for_spec(spec: &Spec, path: &Path, nfrs: &HashMap<String, NfrSpec>) -> Self {
         let mut errors = Vec::new();
-        if let Err(semantic) = validation::validate(spec) {
+        if let Err(semantic) = validation::semantic::validate_file(spec, path) {
             errors.extend(semantic.into_iter().map(|error| error.to_string()));
         }
         if let Err(references) = validation::cross_validate(spec, nfrs) {
@@ -493,7 +493,7 @@ impl UiState {
                     path: path.clone(),
                     behavior_count: spec.behaviors.len(),
                     behaviors,
-                    validation_status: ValidationStatus::for_spec(spec, &nfr_specs_map),
+                    validation_status: ValidationStatus::for_spec(spec, path, &nfr_specs_map),
                     nfr_refs,
                     dependencies,
                     dep_errors: Vec::new(),
@@ -560,7 +560,7 @@ impl UiState {
             .collect();
 
         // Resolve dependencies for each spec and store errors per-spec
-        for (_, _, maybe_spec, _) in parsed_specs {
+        for (path, _, maybe_spec, _) in parsed_specs {
             if let Some(spec) = maybe_spec {
                 if spec.dependencies.is_empty() {
                     continue;
@@ -574,7 +574,7 @@ impl UiState {
                 deps::resolve_and_collect(&spec.dependencies, &mut ctx, 1);
                 if !ctx.errors.is_empty() {
                     // Store errors in the corresponding SpecInfo
-                    if let Some(spec_info) = self.specs.iter_mut().find(|s| s.name == spec.name) {
+                    if let Some(spec_info) = self.specs.iter_mut().find(|s| s.path == *path) {
                         spec_info.dep_errors = ctx.errors.clone();
                     }
                     // Also keep in global list for backward compat

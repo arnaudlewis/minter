@@ -232,7 +232,7 @@ fn handle_new_files(new: &HashMap<String, std::path::PathBuf>, dir: &Path, cache
         let ext = file_ext_display(path);
         println!("{}detected new file: {}.{}{}", CYAN, name, ext, RESET);
         let _ = std::io::stdout().flush();
-        validate_and_cache_spec(path, name, dir, cache);
+        validate_and_cache_spec(path, name, dir, cache, false);
     }
 }
 
@@ -245,7 +245,7 @@ fn handle_changes(
         let ext = file_ext_display(path);
         println!("{}changed: {}.{}{}", YELLOW, name, ext, RESET);
         let _ = std::io::stdout().flush();
-        validate_and_cache_spec(path, name, dir, cache);
+        validate_and_cache_spec(path, name, dir, cache, false);
 
         let dependents: Vec<(String, String)> = cache
             .specs
@@ -261,7 +261,7 @@ fn handle_changes(
                 dir.join(format!("{}.spec", dep_name))
             };
             if dep_path.exists() {
-                validate_and_cache_spec(&dep_path, dep_name, dir, cache);
+                validate_and_cache_spec(&dep_path, dep_name, dir, cache, false);
             }
         }
     }
@@ -281,7 +281,7 @@ fn initial_validate(dir: &Path) -> GraphCache {
 
     for path in &all_files {
         if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
-            validate_and_cache_spec(path, name, dir, &mut cache);
+            validate_and_cache_spec(path, name, dir, &mut cache, true);
         }
     }
 
@@ -289,7 +289,13 @@ fn initial_validate(dir: &Path) -> GraphCache {
 }
 
 /// Validate a single spec or nfr file and update the cache.
-fn validate_and_cache_spec(path: &Path, name: &str, dir: &Path, cache: &mut GraphCache) {
+fn validate_and_cache_spec(
+    path: &Path,
+    name: &str,
+    dir: &Path,
+    cache: &mut GraphCache,
+    initial: bool,
+) {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
 
     let source = match io::read_file_safe(path) {
@@ -319,7 +325,8 @@ fn validate_and_cache_spec(path: &Path, name: &str, dir: &Path, cache: &mut Grap
         return;
     }
 
-    if !cache.is_changed(name, &hash) {
+    // Older caches could mark a mismatched declaration as valid.
+    if !initial && !cache.is_changed(name, &hash) {
         return;
     }
 
@@ -398,13 +405,16 @@ fn parse_and_validate(path: &Path, source: &str, dir: &Path) -> Option<(Spec, bo
         }
     };
 
-    let valid = semantic::validate(&spec).is_ok();
-    if valid {
-        print_success_with_deps(&spec, dir);
-    } else {
+    let result = semantic::validate_file(&spec, path);
+    if let Err(errors) = &result {
         display::print_failure(&spec);
+        for error in errors {
+            eprintln!("{}: {error}", path.display());
+        }
+    } else {
+        print_success_with_deps(&spec, dir);
     }
-    Some((spec, valid))
+    Some((spec, result.is_ok()))
 }
 
 /// Print success with colored output and shallow 1-level dep tree (watch-specific).
@@ -423,7 +433,7 @@ fn print_success_with_deps(spec: &Spec, dir: &Path) {
                 if let Ok(dep_source) = io::read_file_safe(dep_path)
                     && let Ok(dep_spec) = parser::parse(&dep_source)
                 {
-                    let valid = semantic::validate(&dep_spec).is_ok();
+                    let valid = semantic::validate_file(&dep_spec, dep_path).is_ok();
                     let mark = if color {
                         if valid {
                             format!("{}\u{2713}{}", GREEN, RESET)

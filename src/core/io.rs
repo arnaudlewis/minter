@@ -1,6 +1,19 @@
 use std::io;
 use std::path::Path;
 
+/// Recover the stored case of a CLI argument without following a spec alias.
+pub(crate) fn spec_path_on_disk(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if cfg!(any(target_os = "macos", windows))
+        && !path.is_symlink()
+        && let Ok(real) = path.canonicalize()
+        && let Some(name) = real.file_name()
+        && path.file_name() != Some(name)
+    {
+        return path.with_file_name(name).into();
+    }
+    path.into()
+}
+
 /// Make a path relative to the given base directory.
 ///
 /// If the path is not under `base`, returns the original path as a string.

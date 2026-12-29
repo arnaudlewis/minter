@@ -30,7 +30,7 @@ pub(super) fn inspect_spec_file(path: &Path) -> Result<CallToolResult, ErrorData
         }
     };
 
-    if let Err(errors) = semantic::validate(&spec) {
+    if let Err(errors) = semantic::validate_file(&spec, path) {
         let msg = errors
             .iter()
             .map(|e| e.to_string())
